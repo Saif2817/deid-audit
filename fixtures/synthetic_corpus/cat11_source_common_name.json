@@ -1,0 +1,24 @@
+{
+  "resourceType": "Patient",
+  "id": "src-pat-11",
+  "name": [
+    {
+      "family": "Park",
+      "given": ["May"]
+    }
+  ],
+  "identifier": [
+    {
+      "system": "http://hl7.org/fhir/sid/us-ssn",
+      "value": "666-12-3456"
+    }
+  ],
+  "address": [
+    {
+      "city": "Boston",
+      "state": "MA",
+      "postalCode": "021"
+    }
+  ],
+  "birthDate": "1985-05-01"
+}

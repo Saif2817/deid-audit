@@ -1,0 +1,62 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000501",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "qs-src-pat-005",
+        "name": [
+          {
+            "family": "Example",
+            "given": ["Taylor"]
+          }
+        ],
+        "identifier": [
+          {
+            "system": "http://hl7.org/fhir/sid/us-ssn",
+            "value": "666-77-8888"
+          }
+        ],
+        "birthDate": "1985-04-10"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000502",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "qs-src-enc-005",
+        "status": "finished",
+        "subject": {
+          "reference": "Patient/qs-src-pat-005"
+        },
+        "period": {
+          "start": "2024-03-01",
+          "end": "2024-03-02"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000503",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "qs-src-obs-005",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/qs-src-pat-005"
+        },
+        "effectiveDateTime": "2024-03-01"
+      }
+    }
+  ]
+}

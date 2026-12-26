@@ -1,0 +1,168 @@
+schema_version = "1.0"
+profile_id = "hl7-dapl-ballot-subset-r4"
+profile_version = "0.1.0"
+fhir_version = "4.0.1"
+title = "HL7 FHIR DAPL Ballot Subset (Trial-use 1.0.0-ballot, FHIR R4)"
+assurance_notice = "Pinned to HL7 FHIR DAPL 1.0.0-ballot (Trial-use, Maturity Level 2 — NOT a settled normative standard). This profile checks a conservative structural subset only and does NOT certify compliance or guarantee complete anonymization."
+
+[[rules]]
+rule_id = "FHIR-REF-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot (Trial-use, Maturity Level 2)"
+source_version = "1.0.0-ballot"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["*"]
+scope_datatypes = ["Reference"]
+scope_element_paths = ["*.display"]
+rationale = "DAPL ballot guidance recommends clearing free-text Reference.display labels that may leak human names or site identifiers."
+expected_behavior = "Emit blocking POLICY_VIOLATION for any non-empty Reference.display string."
+exceptions_and_limitations = "Ballot/draft standard (Maturity Level 2); not a settled normative specification."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+verification_status = "experimental"
+category = "REFERENCE"
+severity = "HIGH"
+rule_kind = "draft_standard"
+
+[[rules]]
+rule_id = "FHIR-TEXT-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot (Trial-use, Maturity Level 2)"
+source_version = "1.0.0-ballot"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["*"]
+scope_datatypes = ["Narrative"]
+scope_element_paths = ["*.text.div"]
+rationale = "DAPL ballot guidance flags XHTML narrative text.div surfaces that frequently contain unredacted direct identifiers."
+expected_behavior = "Emit blocking POLICY_VIOLATION for any non-empty text.div element."
+exceptions_and_limitations = "Ballot/draft standard (Maturity Level 2); does not validate XHTML semantic content."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+verification_status = "experimental"
+category = "NARRATIVE"
+severity = "HIGH"
+rule_kind = "draft_standard"
+
+[[rules]]
+rule_id = "DAPL-CONTAINED-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot (Trial-use, Maturity Level 2)"
+source_version = "1.0.0-ballot"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["*"]
+scope_datatypes = ["Resource"]
+scope_element_paths = ["*.contained"]
+rationale = "Nested contained resources commonly bypass naive top-level de-identification pipelines and retain raw names or identifiers."
+expected_behavior = "Emit blocking POLICY_VIOLATION whenever a non-empty contained array is present."
+exceptions_and_limitations = "Ballot/draft subset heuristic; legitimate de-identified contained resources must be externalized or exempted via explicit policy."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+verification_status = "experimental"
+category = "POLICY"
+severity = "HIGH"
+rule_kind = "draft_standard"
+
+[[rules]]
+rule_id = "HIPAA-DATE-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot (Trial-use, Maturity Level 2) / date precision subset"
+source_version = "1.0.0-ballot"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient", "Encounter", "Observation", "Condition", "Procedure", "DiagnosticReport"]
+scope_datatypes = ["date", "dateTime", "Period"]
+scope_element_paths = ["Patient.birthDate", "Patient.deceasedDateTime", "Encounter.period", "Observation.effectiveDateTime", "Condition.onsetDateTime", "Procedure.performedDateTime", "DiagnosticReport.effectiveDateTime"]
+rationale = "Sub-year clinical date precision increases re-identification risk unless truncated or consistently shifted."
+expected_behavior = "Reject sub-year dates (YYYY-MM, YYYY-MM-DD, timestamps) while permitting YYYY year-only values."
+exceptions_and_limitations = "Excludes meta.lastUpdated; ballot-aligned subset only."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+verification_status = "experimental"
+category = "TEMPORAL"
+severity = "HIGH"
+rule_kind = "draft_standard"
+
+[[rules]]
+rule_id = "HIPAA-NAME-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot (Trial-use, Maturity Level 2)"
+source_version = "1.0.0-ballot"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient"]
+scope_datatypes = ["HumanName"]
+scope_element_paths = ["Patient.name"]
+rationale = "Patient.name carries direct personal name identifiers."
+expected_behavior = "Emit blocking POLICY_VIOLATION when Patient.name is non-empty."
+exceptions_and_limitations = "Targets Patient directly under this subset profile."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+verification_status = "experimental"
+category = "NAME"
+severity = "HIGH"
+rule_kind = "draft_standard"
+
+[[rules]]
+rule_id = "HIPAA-CONTACT-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot (Trial-use, Maturity Level 2)"
+source_version = "1.0.0-ballot"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient"]
+scope_datatypes = ["ContactPoint"]
+scope_element_paths = ["Patient.telecom.value"]
+rationale = "Patient.telecom carries direct contact identifiers such as phone numbers and email addresses."
+expected_behavior = "Emit blocking POLICY_VIOLATION when Patient.telecom.value is non-empty."
+exceptions_and_limitations = "Targets Patient directly under this subset profile."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+verification_status = "experimental"
+category = "CONTACT"
+severity = "HIGH"
+rule_kind = "draft_standard"
+
+[[rules]]
+rule_id = "HIPAA-GEO-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot (Trial-use, Maturity Level 2)"
+source_version = "1.0.0-ballot"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient"]
+scope_datatypes = ["Address"]
+scope_element_paths = ["Patient.address.line", "Patient.address.city", "Patient.address.district", "Patient.address.text"]
+rationale = "Patient.address sub-state components carry geographic identifiers."
+expected_behavior = "Emit blocking POLICY_VIOLATION when sub-state Patient.address elements are non-empty."
+exceptions_and_limitations = "State and country are permitted under this subset."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+verification_status = "experimental"
+category = "GEOGRAPHIC"
+severity = "HIGH"
+rule_kind = "draft_standard"
+
+[[rules]]
+rule_id = "HIPAA-MEDIA-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot (Trial-use, Maturity Level 2)"
+source_version = "1.0.0-ballot"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient"]
+scope_datatypes = ["Attachment"]
+scope_element_paths = ["Patient.photo", "Patient.photo.data"]
+rationale = "Patient.photo attachments may expose identifying facial imagery."
+expected_behavior = "Emit blocking POLICY_VIOLATION when Patient.photo is non-empty."
+exceptions_and_limitations = "Checks structural presence only."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+verification_status = "experimental"
+category = "MEDIA"
+severity = "HIGH"
+rule_kind = "draft_standard"
+
+[[rules]]
+rule_id = "HIPAA-ID-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot (Trial-use, Maturity Level 2)"
+source_version = "1.0.0-ballot"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient"]
+scope_datatypes = ["Identifier"]
+scope_element_paths = ["Patient.identifier.value"]
+rationale = "Patient.identifier values carry MRNs and other direct personal identifiers."
+expected_behavior = "Emit blocking POLICY_VIOLATION when Patient.identifier.value is non-empty."
+exceptions_and_limitations = "Does not blanket-ban Organization or Medication identifiers."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_dapl_ballot_profile_rules"]
+verification_status = "experimental"
+category = "DIRECT_IDENTIFIER"
+severity = "HIGH"
+rule_kind = "draft_standard"

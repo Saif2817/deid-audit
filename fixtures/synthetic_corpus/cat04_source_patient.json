@@ -1,0 +1,17 @@
+{
+  "resourceType": "Patient",
+  "id": "src-pat-04",
+  "name": [
+    {
+      "family": "Sanford",
+      "given": ["Carolee"]
+    }
+  ],
+  "identifier": [
+    {
+      "system": "urn:synthetic:mrn",
+      "value": "MRN-99887766"
+    }
+  ],
+  "birthDate": "1984-07-19"
+}

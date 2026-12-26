@@ -1,0 +1,22 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000301",
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "qs-doc-pdf-003",
+        "status": "current",
+        "content": [
+          {
+            "attachment": {
+              "contentType": "application/pdf",
+              "data": "JVBERi0xLjQKJVN5bnRoZXRpYyBlbXB0eSBwbGFjZWhvbGRlcgo="
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

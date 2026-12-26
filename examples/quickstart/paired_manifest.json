@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "source_resource_key": "Patient/qs-src-pat-005",
+      "output_resource_key": "Patient/qs-out-pat-005",
+      "patient_group_id": "grp-qs-005"
+    },
+    {
+      "source_resource_key": "Encounter/qs-src-enc-005",
+      "output_resource_key": "Encounter/qs-out-enc-005",
+      "patient_group_id": "grp-qs-005"
+    },
+    {
+      "source_resource_key": "Observation/qs-src-obs-005",
+      "output_resource_key": "Observation/qs-out-obs-005",
+      "patient_group_id": "grp-qs-005"
+    }
+  ]
+}

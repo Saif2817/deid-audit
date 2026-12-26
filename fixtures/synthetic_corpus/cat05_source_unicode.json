@@ -1,0 +1,40 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:55550001-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "src-pat-05a",
+        "name": [
+          {
+            "family": "Alvarez",
+            "given": ["José"]
+          }
+        ],
+        "identifier": [
+          {
+            "system": "http://hl7.org/fhir/sid/us-ssn",
+            "value": "666-77-8888"
+          }
+        ],
+        "birthDate": "1984-07-19"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:55550001-0000-4000-8000-000000000002",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "src-pat-05b",
+        "name": [
+          {
+            "family": "Sanford",
+            "given": ["Carolee"]
+          }
+        ],
+        "birthDate": "1980-02-10"
+      }
+    }
+  ]
+}

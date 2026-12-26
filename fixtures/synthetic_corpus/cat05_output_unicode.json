@@ -1,0 +1,40 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:55550002-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "out-pat-05",
+        "birthDate": "1984"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:55550002-0000-4000-8000-000000000002",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "out-obs-05",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/out-pat-05",
+          "display": "Sanford, Carolee"
+        },
+        "note": [
+          {
+            "text": "Intake for Jose Alvarez; uppercase CAROLEE SANFORD; fullwidth ６６６-７７-８８８８"
+          }
+        ]
+      }
+    }
+  ]
+}

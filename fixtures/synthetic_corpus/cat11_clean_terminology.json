@@ -1,0 +1,45 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:11110002-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "out-pat-11",
+        "birthDate": "1985",
+        "address": [
+          {
+            "state": "MA",
+            "postalCode": "021"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:11110002-0000-4000-8000-000000000002",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "out-cond-11a",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "49049000",
+              "display": "Parkinson disease"
+            },
+            {
+              "system": "http://snomed.info/sct",
+              "code": "234047000",
+              "display": "May-Thurner syndrome"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/out-pat-11"
+        },
+        "onsetDateTime": "2024"
+      }
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:11110003-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "out-pat-11b",
+        "birthDate": "1985"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:11110003-0000-4000-8000-000000000002",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "out-cond-11b",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "1001",
+              "display": "May Park custom record"
+            },
+            {
+              "system": "http://snomed.info/sct",
+              "code": "1002",
+              "display": "Ref 666-12-3456"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/out-pat-11b"
+        },
+        "onsetDateTime": "2024"
+      }
+    }
+  ]
+}

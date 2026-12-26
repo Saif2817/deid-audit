@@ -1,0 +1,8 @@
+{
+  "resourceType": "Encounter",
+  "id": "r5-enc-08d",
+  "status": "completed",
+  "actualPeriod": {
+    "start": "2024-01-01"
+  }
+}

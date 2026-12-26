@@ -1,0 +1,18 @@
+# Optional hardening: expand requirements-dev.lock with multi-platform wheel hashes for cross-OS --require-hashes installs.
+# Exact version pins mirroring requirements-dev.lock for non-win_amd64/cp311 CI matrix cells.
+# Runtime dependencies in pyproject.toml remain empty (dependencies = []).
+
+ast-serialize==0.13.1
+colorama==0.4.6; sys_platform == "win32"
+flit-core==4.2.0
+iniconfig==2.3.1
+librt==0.17.0
+mypy==2.5.0
+mypy-extensions==1.2.0
+packaging==26.4
+pathspec==1.1.1
+pluggy==1.7.0
+pygments==2.21.1
+pytest==9.2.0
+ruff==0.17.8
+typing-extensions==4.16.0

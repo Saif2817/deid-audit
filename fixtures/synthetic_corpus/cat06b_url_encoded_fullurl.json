@@ -1,0 +1,34 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:local:Pat%20Doe",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "out-pat-06b",
+        "birthDate": "1984"
+      }
+    },
+    {
+      "fullUrl": "urn:local:666%2D77%2D8888",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "out-obs-06b",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/out-pat-06b"
+        }
+      }
+    }
+  ]
+}

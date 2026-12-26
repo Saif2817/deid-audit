@@ -1,0 +1,55 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:44440001-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "out-obs-04",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "#contained-pat-04"
+        },
+        "contained": [
+          {
+            "resourceType": "Patient",
+            "id": "contained-pat-04",
+            "birthDate": "1984",
+            "extension": [
+              {
+                "url": "https://vendor.example.invalid/fhir/ext-outer",
+                "extension": [
+                  {
+                    "url": "https://vendor.example.invalid/fhir/ext-pad",
+                    "valueCode": "ignored"
+                  },
+                  {
+                    "url": "https://vendor.example.invalid/fhir/ext-deep-name",
+                    "valueString": "Carolee Sanford"
+                  }
+                ]
+              },
+              {
+                "url": "https://vendor.example.invalid/fhir/ext-attachment",
+                "valueAttachment": {
+                  "contentType": "text/plain",
+                  "data": "U3ludGhldGljIGV4dGVuc2lvbiBwYXlsb2FkIGZvciBDYXJvbGVlIFNhbmZvcmQgTVJOLTk5ODg3NzY2"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

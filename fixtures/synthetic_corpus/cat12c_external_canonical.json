@@ -1,0 +1,20 @@
+{
+  "resourceType": "Observation",
+  "id": "obs-ext-canon-12c",
+  "status": "final",
+  "code": {
+    "coding": [
+      {
+        "system": "http://loinc.org",
+        "code": "29463-7",
+        "display": "Body weight"
+      }
+    ]
+  },
+  "performer": [
+    {
+      "reference": "https://canonical.example.org/fhir/Organization/1"
+    }
+  ],
+  "effectiveDateTime": "2024"
+}

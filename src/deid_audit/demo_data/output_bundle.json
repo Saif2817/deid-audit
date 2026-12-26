@@ -1,0 +1,61 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "https://synthetic-ehr.example.invalid/fhir/Patient/demo-src-pat-001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "demo-out-pat-901",
+        "birthDate": "1984",
+        "text": {
+          "status": "generated",
+          "div": "<div><p>Summary for <b>Carolee Sanford</b></p></div>"
+        },
+        "address": [
+          {
+            "state": "MA",
+            "postalCode": "021"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "demo-out-enc-901",
+        "status": "finished",
+        "subject": {
+          "reference": "Patient/demo-out-pat-901",
+          "display": "Carolee Sanford"
+        },
+        "period": {
+          "start": "2024-03-20",
+          "end": "2024-03-21"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "demo-out-obs-901",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/demo-out-pat-901"
+        },
+        "effectiveDateTime": "2024-04-04"
+      }
+    }
+  ]
+}

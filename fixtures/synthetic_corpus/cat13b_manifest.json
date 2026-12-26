@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "source_resource_key": "Patient/src-pat-13b",
+      "output_resource_key": "Patient/out-pat-13b",
+      "patient_group_id": "grp-13b"
+    },
+    {
+      "source_resource_key": "Encounter/src-enc-13b",
+      "output_resource_key": "Encounter/out-enc-13b",
+      "patient_group_id": "grp-13b"
+    },
+    {
+      "source_resource_key": "Observation/src-obs-13b",
+      "output_resource_key": "Observation/out-obs-13b",
+      "patient_group_id": "grp-13b"
+    }
+  ]
+}

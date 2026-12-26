@@ -1,0 +1,36 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "https://synthetic-ehr.example.invalid/fhir/Patient/qs-src-pat-002",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "qs-pat-leaked-002",
+        "birthDate": "1984",
+        "address": [
+          {
+            "state": "MA",
+            "postalCode": "021"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000202",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "qs-enc-leaked-002",
+        "status": "finished",
+        "subject": {
+          "reference": "Patient/qs-pat-leaked-002",
+          "display": "Jordan Example"
+        },
+        "period": {
+          "start": "2024",
+          "end": "2024"
+        }
+      }
+    }
+  ]
+}

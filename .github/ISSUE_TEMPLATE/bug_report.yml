@@ -1,0 +1,44 @@
+name: Bug Report (Synthetic Data Only)
+description: Report a bug or regression in deid-audit using 100% synthetic data.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **STOP:** Never submit real patient data, Protected Health Information (PHI),
+        credentials, or institutional identifiers. All reproduction payloads must be
+        100% synthetic.
+
+  - type: checkboxes
+    id: synthetic-attestation
+    attributes:
+      label: Synthetic Data Confirmation
+      options:
+        - label: I confirm this report and all attached examples contain zero real patient data or PHI.
+          required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: deid-audit version, Python version (3.11/3.12/3.13), and OS.
+      placeholder: "deid-audit 0.1.0, Python 3.11.15, Linux"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal Synthetic Reproduction
+      description: Exact command and minimal 100% synthetic JSON/NDJSON example.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs Actual Verdict / Exit Code
+      description: State expected vs actual verdict (PASS/FAIL/INCONCLUSIVE/ERROR) and exit code (0/1/2/3).
+    validations:
+      required: true

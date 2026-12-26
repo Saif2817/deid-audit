@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "source_resource_key": "Patient/demo-src-pat-001",
+      "output_resource_key": "Patient/demo-out-pat-901",
+      "patient_group_id": "grp-demo-001"
+    },
+    {
+      "source_resource_key": "Encounter/demo-src-enc-001",
+      "output_resource_key": "Encounter/demo-out-enc-901",
+      "patient_group_id": "grp-demo-001"
+    },
+    {
+      "source_resource_key": "Observation/demo-src-obs-001",
+      "output_resource_key": "Observation/demo-out-obs-901",
+      "patient_group_id": "grp-demo-001"
+    }
+  ]
+}

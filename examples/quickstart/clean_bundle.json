@@ -1,0 +1,41 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000101",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "qs-pat-clean-001",
+        "birthDate": "1984",
+        "address": [
+          {
+            "state": "MA",
+            "postalCode": "021"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000102",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "qs-obs-clean-001",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/qs-pat-clean-001"
+        },
+        "effectiveDateTime": "2024"
+      }
+    }
+  ]
+}

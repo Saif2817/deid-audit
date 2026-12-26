@@ -1,0 +1,54 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:13130003-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "src-pat-13b",
+        "meta": {
+          "lastUpdated": "2024-01-01T00:00:00Z"
+        },
+        "birthDate": "1930-05-01"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:13130003-0000-4000-8000-000000000002",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "src-enc-13b",
+        "status": "finished",
+        "subject": {
+          "reference": "Patient/src-pat-13b"
+        },
+        "period": {
+          "start": "2024-02-02T23:30:00+05:30",
+          "end": "2024-02-29T22:15:00-04:00"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:13130003-0000-4000-8000-000000000003",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "src-obs-13b",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/src-pat-13b"
+        },
+        "effectiveDateTime": "2024-02-29T00:30:00-04:00",
+        "issued": "2024-02"
+      }
+    }
+  ]
+}

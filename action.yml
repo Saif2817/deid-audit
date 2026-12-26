@@ -1,0 +1,202 @@
+name: "deid-audit FHIR Privacy Regression Gate"
+description: >-
+  Run offline-first FHIR R4 privacy regression checks, policy verification, and
+  residual-identifier detection. FOR SYNTHETIC, NON-IDENTIFIABLE FIXTURES ONLY
+  ON HOSTED RUNNERS -- NEVER RUN ON REAL PATIENT DATA IN HOSTED CI. Not a
+  compliance certification or anonymization guarantee.
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  mode:
+    description: "Audit mode: check, diff, or demo."
+    required: false
+    default: "check"
+  output-path:
+    description: "Path to transformed synthetic FHIR JSON/NDJSON file or directory (required for check/diff)."
+    required: false
+    default: ""
+  source-path:
+    description: "Path to synthetic source FHIR file or directory (required for diff)."
+    required: false
+    default: ""
+  manifest-path:
+    description: "Optional explicit correspondence manifest JSON path (for diff uniform_shift)."
+    required: false
+    default: ""
+  profile:
+    description: "Built-in profile name or explicit TOML profile path."
+    required: false
+    default: "hipaa-safe-harbor-tech-subset-r4"
+  ref-policy:
+    description: "Referential integrity policy: strict_internal, allow_policy_stripped, or off."
+    required: false
+    default: "strict_internal"
+  temporal-policy:
+    description: "Temporal policy: none, truncate_year, redact, or uniform_shift."
+    required: false
+    default: "none"
+  reference-year:
+    description: "Optional explicit reference year (YYYY) for HIPAA-AGE89-001."
+    required: false
+    default: ""
+  format:
+    description: "Report format: json, sarif, or md."
+    required: false
+    default: "sarif"
+  report-path:
+    description: "Destination path for the value-free report artifact."
+    required: false
+    default: "deid-audit-report.sarif"
+  package-spec:
+    description: "Local path, wheel path, or pinned package version to install offline/with --no-deps."
+    required: false
+    default: ""
+
+outputs:
+  verdict:
+    description: "Top-level audit verdict (PASS, FAIL, INCONCLUSIVE, or ERROR)."
+    value: ${{ steps.run.outputs.verdict }}
+  exit-code:
+    description: "Strict exit code (0=PASS, 1=FAIL, 2=INCONCLUSIVE, 3=ERROR)."
+    value: ${{ steps.run.outputs.exit-code }}
+  report-path:
+    description: "Path to the generated value-free report file."
+    value: ${{ inputs.report-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Emit synthetic-only hosted runner notice
+      shell: bash
+      run: |
+        echo "::warning::FOR SYNTHETIC, NON-IDENTIFIABLE FIXTURES ONLY ON HOSTED RUNNERS -- NEVER RUN ON REAL PATIENT DATA IN HOSTED CI."
+
+    - name: Set up Python 3.11
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.11"
+
+    - name: Install deid-audit with zero runtime dependencies
+      shell: bash
+      env:
+        PACKAGE_SPEC: ${{ inputs.package-spec }}
+        ACTION_ROOT: ${{ github.action_path }}
+      run: |
+        if [ -n "$PACKAGE_SPEC" ]; then
+          if [ -f "$PACKAGE_SPEC" ] && case "$PACKAGE_SPEC" in *.[Ww][Hh][Ll]) true ;; *) false ;; esac; then
+            # Local pre-built wheel: zero build backend or network index lookup required.
+            python -m pip install --no-deps --no-index --no-cache-dir --disable-pip-version-check "$PACKAGE_SPEC"
+          else
+            # Local directory, local sdist, or pinned package spec: install hash-pinned
+            # flit-core in the outer environment and disable pip build isolation so pip
+            # never silently fetches an unpinned build backend inside an isolated env.
+            # Note: fetching wheels from PyPI for requirements-build.lock or a remote
+            # package-spec is installation/build-time network access, distinct from
+            # deid-audit's offline runtime.
+            python -m pip install --require-hashes --no-deps --no-cache-dir --disable-pip-version-check -r "$ACTION_ROOT/requirements-build.lock"
+            python -m pip install --no-build-isolation --no-deps --no-cache-dir --disable-pip-version-check "$PACKAGE_SPEC"
+          fi
+        else
+          python -m pip install --require-hashes --no-deps --no-cache-dir --disable-pip-version-check -r "$ACTION_ROOT/requirements-build.lock"
+          python -m pip install --no-build-isolation --no-deps --no-cache-dir --disable-pip-version-check "$ACTION_ROOT"
+        fi
+
+    - name: Run deid-audit gate
+      id: run
+      shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_OUTPUT_PATH: ${{ inputs.output-path }}
+        INPUT_SOURCE_PATH: ${{ inputs.source-path }}
+        INPUT_MANIFEST_PATH: ${{ inputs.manifest-path }}
+        INPUT_PROFILE: ${{ inputs.profile }}
+        INPUT_REF_POLICY: ${{ inputs.ref-policy }}
+        INPUT_TEMPORAL_POLICY: ${{ inputs.temporal-policy }}
+        INPUT_REFERENCE_YEAR: ${{ inputs.reference-year }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_REPORT_PATH: ${{ inputs.report-path }}
+      run: |
+        python - <<'PY'
+        import json
+        import os
+        import subprocess
+        import sys
+
+        mode = os.environ["INPUT_MODE"]
+        fmt = os.environ["INPUT_FORMAT"]
+        report_path = os.environ["INPUT_REPORT_PATH"]
+        cmd = ["deid-audit", mode]
+
+        if mode == "demo":
+            cmd.extend(["--format", fmt, "--out", report_path])
+        elif mode == "check":
+            out_path = os.environ["INPUT_OUTPUT_PATH"]
+            if not out_path:
+                sys.stderr.write("output-path is required for mode=check\n")
+                sys.exit(3)
+            cmd.extend(
+                [
+                    out_path,
+                    "--profile",
+                    os.environ["INPUT_PROFILE"],
+                    "--ref-policy",
+                    os.environ["INPUT_REF_POLICY"],
+                    "--temporal-policy",
+                    os.environ["INPUT_TEMPORAL_POLICY"],
+                    "--format",
+                    fmt,
+                    "--out",
+                    report_path,
+                ]
+            )
+            if os.environ["INPUT_REFERENCE_YEAR"]:
+                cmd.extend(["--reference-year", os.environ["INPUT_REFERENCE_YEAR"]])
+        elif mode == "diff":
+            src_path = os.environ["INPUT_SOURCE_PATH"]
+            out_path = os.environ["INPUT_OUTPUT_PATH"]
+            if not src_path or not out_path:
+                sys.stderr.write("source-path and output-path are required for mode=diff\n")
+                sys.exit(3)
+            cmd.extend(
+                [
+                    "--source",
+                    src_path,
+                    "--output",
+                    out_path,
+                    "--profile",
+                    os.environ["INPUT_PROFILE"],
+                    "--ref-policy",
+                    os.environ["INPUT_REF_POLICY"],
+                    "--temporal-policy",
+                    os.environ["INPUT_TEMPORAL_POLICY"],
+                    "--format",
+                    fmt,
+                    "--out",
+                    report_path,
+                ]
+            )
+            if os.environ["INPUT_MANIFEST_PATH"]:
+                cmd.extend(["--manifest", os.environ["INPUT_MANIFEST_PATH"]])
+            if os.environ["INPUT_REFERENCE_YEAR"]:
+                cmd.extend(["--reference-year", os.environ["INPUT_REFERENCE_YEAR"]])
+        else:
+            sys.stderr.write(f"Unsupported mode: {mode}\n")
+            sys.exit(3)
+
+        proc = subprocess.run(cmd, check=False)
+        exit_code = proc.returncode
+        verdict_map = {0: "PASS", 1: "FAIL", 2: "INCONCLUSIVE", 3: "ERROR"}
+        verdict = verdict_map.get(exit_code, "ERROR")
+
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a", encoding="utf-8") as fh:
+                fh.write(f"verdict={verdict}\n")
+                fh.write(f"exit-code={exit_code}\n")
+
+        sys.stderr.write(f"deid-audit verdict={verdict} exit_code={exit_code}\n")
+        sys.exit(exit_code)
+        PY

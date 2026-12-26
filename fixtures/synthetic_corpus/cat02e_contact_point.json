@@ -1,0 +1,15 @@
+{
+  "resourceType": "Patient",
+  "id": "out-pat-2e",
+  "birthDate": "1984",
+  "telecom": [
+    {
+      "system": "phone",
+      "value": "(555) 234-5678"
+    },
+    {
+      "system": "email",
+      "value": "carolee.synth@example.invalid"
+    }
+  ]
+}

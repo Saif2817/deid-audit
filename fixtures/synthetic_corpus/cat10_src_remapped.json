@@ -1,0 +1,29 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:10100001-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "src-pat-10",
+        "birthDate": "1984-05-10"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:10100001-0000-4000-8000-000000000002",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "src-enc-10",
+        "status": "finished",
+        "subject": {
+          "reference": "Patient/src-pat-10"
+        },
+        "period": {
+          "start": "2024-03-01",
+          "end": "2024-03-02"
+        }
+      }
+    }
+  ]
+}

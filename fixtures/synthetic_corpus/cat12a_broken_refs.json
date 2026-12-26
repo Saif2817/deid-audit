@@ -1,0 +1,49 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:12120001-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "clean-pat-12",
+        "birthDate": "1985"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:12120001-0000-4000-8000-000000000002",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "obs-broken-12",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/missing-pat-12"
+        },
+        "performer": [
+          {
+            "reference": "urn:uuid:99999999-9999-4999-8999-999999999999"
+          },
+          {
+            "reference": "#missing-contained-12"
+          },
+          {
+            "reference": "http://other-ehr.example.invalid/fhir/Practitioner/9"
+          },
+          {
+            "reference": "Patient/clean-pat-12/_history/2"
+          }
+        ],
+        "effectiveDateTime": "2024"
+      }
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "resourceType": "Patient",
+  "id": "out-pat-2h-021",
+  "birthDate": "1984",
+  "address": [
+    {
+      "state": "MA",
+      "postalCode": "021"
+    }
+  ]
+}

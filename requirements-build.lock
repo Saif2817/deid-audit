@@ -1,0 +1,6 @@
+# Hash-pinned universal PEP 517 build backend for deid-audit (py3-none-any wheel).
+# Hash verified against requirements-dev.lock (official PyPI metadata).
+# Runtime dependencies in pyproject.toml remain empty (dependencies = []).
+
+flit-core==4.2.0 \
+    --hash=sha256:2bee22dc8ba89c2e35b4e1ad575e596aac945c85672dd8f3cad21b629036e044

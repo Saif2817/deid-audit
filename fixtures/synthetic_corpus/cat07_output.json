@@ -1,0 +1,65 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:77770002-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "out-pat-777",
+        "birthDate": "1984"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:77770002-0000-4000-8000-000000000002",
+      "resource": {
+        "resourceType": "Practitioner",
+        "id": "out-prac-777"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:77770002-0000-4000-8000-000000000003",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "out-enc-777",
+        "status": "finished",
+        "subject": {
+          "reference": "Patient/out-pat-777"
+        },
+        "participant": [
+          {
+            "individual": {
+              "reference": "Practitioner/out-prac-777",
+              "display": "Dr. Evelyn Vance"
+            }
+          }
+        ],
+        "period": {
+          "start": "2024",
+          "end": "2024"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:77770002-0000-4000-8000-000000000004",
+      "resource": {
+        "resourceType": "DiagnosticReport",
+        "id": "out-dr-777",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "58410-2",
+              "display": "CBC panel"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "urn:uuid:77770001-0000-4000-8000-000000000001"
+        },
+        "effectiveDateTime": "2024"
+      }
+    }
+  ]
+}

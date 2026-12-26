@@ -1,0 +1,11 @@
+{
+  "resourceType": "Patient",
+  "id": "out-pat-2c",
+  "birthDate": "1984",
+  "name": [
+    {
+      "family": "Sanford",
+      "given": ["Carolee"]
+    }
+  ]
+}

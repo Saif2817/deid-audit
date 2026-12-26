@@ -1,0 +1,40 @@
+name: Rule / Profile Feedback (Synthetic Data Only)
+description: Report a false positive, false negative, or profile rule suggestion using synthetic fixtures only.
+title: "[rule]: "
+labels: ["rules"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **STOP:** Never submit real patient data, Protected Health Information (PHI),
+        or unredacted clinical extracts. Use strictly synthetic canary examples only.
+
+  - type: checkboxes
+    id: synthetic-attestation
+    attributes:
+      label: Synthetic Data Confirmation
+      options:
+        - label: I confirm this feedback contains zero real patient data or PHI.
+          required: true
+
+  - type: input
+    id: profile-rule
+    attributes:
+      label: Profile and Rule ID
+      placeholder: "hipaa-safe-harbor-tech-subset-r4 / HIPAA-ZIP-001"
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Feedback Details
+      description: Describe the false positive, false negative, or standards clarification with a minimal synthetic FHIR R4 example.
+    validations:
+      required: true
+
+  - type: textarea
+    id: source-reference
+    attributes:
+      label: Authoritative Source (Optional)
+      description: Cite the relevant FHIR R4, HIPAA Safe Harbor, or HL7 DAPL specification section.

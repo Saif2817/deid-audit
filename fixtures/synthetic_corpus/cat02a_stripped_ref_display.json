@@ -1,0 +1,17 @@
+{
+  "resourceType": "Observation",
+  "id": "out-obs-2a-stripped",
+  "status": "final",
+  "code": {
+    "coding": [
+      {
+        "system": "http://loinc.org",
+        "code": "29463-7",
+        "display": "Body weight"
+      }
+    ]
+  },
+  "subject": {
+    "display": "Carolee Sanford"
+  }
+}

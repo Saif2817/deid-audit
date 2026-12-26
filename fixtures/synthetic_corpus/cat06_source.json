@@ -1,0 +1,29 @@
+{
+  "resourceType": "Patient",
+  "id": "src-pat-06",
+  "name": [
+    {
+      "family": "Doe",
+      "given": ["John"]
+    },
+    {
+      "family": "Sanford",
+      "given": ["Carolee"]
+    },
+    {
+      "family": "Doe",
+      "given": ["Pat"]
+    }
+  ],
+  "identifier": [
+    {
+      "system": "http://hl7.org/fhir/sid/us-ssn",
+      "value": "666-77-8888"
+    },
+    {
+      "system": "urn:synthetic:mrn",
+      "value": "MRN-99887766"
+    }
+  ],
+  "birthDate": "1984-07-19"
+}

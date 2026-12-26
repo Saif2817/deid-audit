@@ -1,0 +1,19 @@
+{
+  "resourceType": "Observation",
+  "id": "out-obs-2f",
+  "status": "final",
+  "code": {
+    "coding": [
+      {
+        "system": "http://loinc.org",
+        "code": "29463-7",
+        "display": "Body weight"
+      }
+    ]
+  },
+  "note": [
+    {
+      "text": "Intake check identifier 666 77 8888 verified"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+deid-audit
+Copyright 2026 deid-audit Contributors
+
+This product is licensed under the Apache License, Version 2.0.
+See LICENSE for the full license text.
+
+Trademark and Standards Notice
+------------------------------
+HL7(R) and FHIR(R) are registered trademarks of Health Level Seven
+International (HL7). Reference to HL7(R) FHIR(R) in this repository is
+purely descriptive and indicates format interoperability goals. This project
+is independent and is not affiliated with, sponsored by, or endorsed by HL7.
+
+Assurance Scope Notice
+----------------------
+deid-audit is an independent, offline-first FHIR privacy regression testing,
+policy verification, and residual-identifier detection tool. It is not a
+compliance certification tool for HIPAA, GDPR, EHDS, DPDP, or any other
+regulatory regime, and it does not guarantee complete anonymization.

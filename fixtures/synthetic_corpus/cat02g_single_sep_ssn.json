@@ -1,0 +1,19 @@
+{
+  "resourceType": "Observation",
+  "id": "out-obs-2g",
+  "status": "final",
+  "code": {
+    "coding": [
+      {
+        "system": "http://loinc.org",
+        "code": "29463-7",
+        "display": "Body weight"
+      }
+    ]
+  },
+  "note": [
+    {
+      "text": "Legacy key 666-778888 noted"
+    }
+  ]
+}

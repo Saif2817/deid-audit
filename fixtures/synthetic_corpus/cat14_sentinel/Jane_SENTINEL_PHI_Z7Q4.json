@@ -1,0 +1,44 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:14140001-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "pat-sntl-14",
+        "name": [
+          {
+            "family": "SENTINEL_PHI_Z7Q4",
+            "given": ["Jane"]
+          }
+        ],
+        "text": {
+          "status": "generated",
+          "div": "<div><p>Patient SENTINEL_PHI_Z7Q4</p></div>"
+        },
+        "ext_SENTINEL_PHI_Z7Q4": "SENTINEL_PHI_Z7Q4"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:14140001-0000-4000-8000-000000000002",
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "doc-sntl-14",
+        "status": "current",
+        "subject": {
+          "reference": "Patient/pat-sntl-14",
+          "display": "Jane SENTINEL_PHI_Z7Q4"
+        },
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/plain",
+              "data": "U3ludGhldGljIGF0dGFjaG1lbnQgdGV4dCB3aXRoIFNFTlRJTkVMX1BISV9aN1E0"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

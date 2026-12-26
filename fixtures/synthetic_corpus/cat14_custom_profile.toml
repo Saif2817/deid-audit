@@ -1,0 +1,25 @@
+schema_version = "1.0"
+profile_id = "profile_SENTINEL_PHI_Z7Q4"
+profile_version = "0.1.0-SENTINEL_PHI_Z7Q4"
+fhir_version = "4.0.1"
+title = "Custom Profile SENTINEL_PHI_Z7Q4"
+assurance_notice = "Synthetic test notice containing SENTINEL_PHI_Z7Q4."
+
+[[rules]]
+rule_id = "RULE_SENTINEL_PHI_Z7Q4"
+source = "Source SENTINEL_PHI_Z7Q4"
+source_version = "1.0-SENTINEL_PHI_Z7Q4"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient"]
+scope_datatypes = ["HumanName"]
+scope_element_paths = ["Patient.name"]
+rationale = "Rationale SENTINEL_PHI_Z7Q4"
+expected_behavior = "Expected behavior SENTINEL_PHI_Z7Q4"
+exceptions_and_limitations = "Limitations SENTINEL_PHI_Z7Q4"
+positive_fixtures = ["tests/corpus/test_adversarial_corpus.py"]
+negative_fixtures = ["tests/corpus/test_adversarial_corpus.py"]
+verification_status = "experimental"
+category = "NAME"
+severity = "HIGH"
+rule_kind = "custom"
+disallowed_element = "name"

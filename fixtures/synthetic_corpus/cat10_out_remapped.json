@@ -1,0 +1,29 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:10100002-0000-4000-8000-000000000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "out-pat-10",
+        "birthDate": "1984"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:10100002-0000-4000-8000-000000000002",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "out-enc-10",
+        "status": "finished",
+        "subject": {
+          "reference": "Patient/out-pat-10"
+        },
+        "period": {
+          "start": "2024",
+          "end": "2024"
+        }
+      }
+    }
+  ]
+}

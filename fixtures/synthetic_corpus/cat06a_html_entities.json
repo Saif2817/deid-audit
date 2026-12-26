@@ -1,0 +1,9 @@
+{
+  "resourceType": "Patient",
+  "id": "out-pat-06a",
+  "birthDate": "1984",
+  "text": {
+    "status": "generated",
+    "div": "<div><p>Subject: &#74;ohn Doe and &#x43;arolee Sanford</p></div>"
+  }
+}
