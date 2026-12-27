@@ -1,0 +1,210 @@
+name: Verify Public Security Features
+
+# Manual, non-publishing checks of features that only work on a public repository:
+# SARIF upload to code scanning, and build provenance attestations.
+#
+# This workflow never creates tags or releases, never uses a deployment environment, and
+# never uploads to PyPI. Publishing stays in release.yml.
+#
+# IMPORTANT: 100% synthetic, non-identifiable fixtures only. Never pass real patient data
+# or PHI into GitHub Actions.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-public-security-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sarif-action-verify:
+    name: Verify the action and upload synthetic SARIF
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install hash-pinned build backend (flit-core)
+        run: python -m pip install --require-hashes --no-deps --no-cache-dir --disable-pip-version-check -r requirements-build.lock
+
+      - name: Build wheel
+        run: |
+          mkdir -p dist
+          python -m flit_core.wheel --outdir dist
+          test -f dist/deid_audit-0.1.0-py3-none-any.whl
+
+      - name: Audit the clean synthetic bundle
+        id: clean_audit
+        uses: ./
+        with:
+          package-spec: dist/deid_audit-0.1.0-py3-none-any.whl
+          mode: check
+          output-path: examples/quickstart/clean_bundle.json
+          profile: hipaa-safe-harbor-tech-subset-r4
+          reference-year: "2025"
+          format: sarif
+          report-path: ${{ runner.temp }}/deid_audit_clean.sarif
+
+      - name: Verify the clean audit passed with value-free SARIF
+        shell: python
+        env:
+          VERDICT: ${{ steps.clean_audit.outputs.verdict }}
+          EXIT_CODE: ${{ steps.clean_audit.outputs.exit-code }}
+          SARIF_READY: ${{ steps.clean_audit.outputs.sarif-ready }}
+          SARIF_PATH: ${{ runner.temp }}/deid_audit_clean.sarif
+        run: |
+          import json
+          import os
+          import pathlib
+          import sys
+
+          actual = tuple(os.environ[k] for k in ("VERDICT", "EXIT_CODE", "SARIF_READY"))
+          if actual != ("PASS", "0", "true"):
+              sys.exit(f"Unexpected clean audit outputs: {actual}")
+
+          text = pathlib.Path(os.environ["SARIF_PATH"]).read_text(encoding="utf-8")
+          (run,) = json.loads(text)["runs"]
+          if run["results"]:
+              sys.exit(f"Expected 0 clean results, got {len(run['results'])}")
+
+          forbidden = [
+              "qs-pat-clean-001",
+              "qs-obs-clean-001",
+              "00000000-0000-4000-8000",
+              "29463-7",
+              "Body weight",
+              "clean_bundle",
+              os.environ["GITHUB_WORKSPACE"],
+              os.environ["RUNNER_TEMP"],
+          ]
+          leaked = [i for i, value in enumerate(forbidden) if value in text]
+          if leaked:
+              sys.exit(f"Clean SARIF is not value-free (forbidden entries {leaked})")
+          print("CLEAN_SARIF_OK results=0")
+
+      - name: Audit the leaked synthetic bundle (must be blocked)
+        id: leaked_audit
+        continue-on-error: true
+        uses: ./
+        with:
+          package-spec: dist/deid_audit-0.1.0-py3-none-any.whl
+          mode: check
+          output-path: examples/quickstart/leaked_bundle.json
+          profile: hipaa-safe-harbor-tech-subset-r4
+          reference-year: "2025"
+          format: sarif
+          report-path: ${{ runner.temp }}/deid_audit_leaked.sarif
+
+      # continue-on-error above hides every failure, so this step must reject anything
+      # other than the one expected outcome: a completed audit that returned FAIL.
+      - name: Verify the leaked audit failed for the expected reasons only
+        if: always()
+        shell: python
+        env:
+          OUTCOME: ${{ steps.leaked_audit.outcome }}
+          VERDICT: ${{ steps.leaked_audit.outputs.verdict }}
+          EXIT_CODE: ${{ steps.leaked_audit.outputs.exit-code }}
+          SARIF_READY: ${{ steps.leaked_audit.outputs.sarif-ready }}
+          SARIF_PATH: ${{ runner.temp }}/deid_audit_leaked.sarif
+        run: |
+          import json
+          import os
+          import pathlib
+          import sys
+
+          keys = ("OUTCOME", "VERDICT", "EXIT_CODE", "SARIF_READY")
+          actual = tuple(os.environ[k] for k in keys)
+          if actual != ("failure", "FAIL", "1", "true"):
+              sys.exit(f"Unexpected leaked audit outputs: {actual}")
+
+          text = pathlib.Path(os.environ["SARIF_PATH"]).read_text(encoding="utf-8")
+          (run,) = json.loads(text)["runs"]
+          rule_ids = sorted(result["ruleId"] for result in run["results"])
+          if rule_ids != ["FHIR-FULLURL-001", "FHIR-REF-001"]:
+              sys.exit(f"Unexpected leaked audit rule IDs: {rule_ids}")
+
+          forbidden = [
+              "Jordan Example",
+              "Taylor Example",
+              "666-77-8888",
+              "synthetic-ehr.example.invalid",
+              "qs-pat-leaked-002",
+              "qs-src-pat-002",
+              "qs-enc-leaked-002",
+              "00000000-0000-4000-8000",
+              "leaked_bundle",
+              os.environ["GITHUB_WORKSPACE"],
+              os.environ["RUNNER_TEMP"],
+          ]
+          leaked = [i for i, value in enumerate(forbidden) if value in text]
+          if leaked:
+              sys.exit(f"Leaked-bundle SARIF is not value-free (forbidden entries {leaked})")
+          print(f"LEAKED_SARIF_OK rule_ids={rule_ids}")
+
+      # Both uploads run only if every verification above succeeded.
+      - name: Upload the leaked synthetic SARIF
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/deid_audit_leaked.sarif
+          category: deid-audit-synthetic-regression
+
+      # No category: the action derives one from this workflow and job.
+      - name: Upload the clean synthetic SARIF
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/deid_audit_clean.sarif
+
+  attestation-non-publishing-verify:
+    name: Attest and verify a build without publishing it
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install hash-pinned build backend and metadata validator
+        run: python -m pip install --require-hashes --no-deps --no-cache-dir --disable-pip-version-check -r requirements-build.lock -r requirements-release.lock
+
+      - name: Build sdist and wheel via flit_core
+        run: |
+          mkdir -p dist
+          python -c "import flit_core.buildapi as b; print(b.build_sdist('dist')); print(b.build_wheel('dist'))"
+
+      - name: Validate artifacts and metadata, then write checksums outside dist/
+        run: python scripts/verify_release.py dist dist --checksums checksums/SHA256SUMS.txt
+
+      # The step above fails unless dist/ holds exactly one wheel and one sdist.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Print digests and verify both attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat checksums/SHA256SUMS.txt
+          (cd dist && sha256sum --check --strict ../checksums/SHA256SUMS.txt)
+          gh attestation verify dist/deid_audit-0.1.0-py3-none-any.whl --repo ${{ github.repository }}
+          gh attestation verify dist/deid_audit-0.1.0.tar.gz --repo ${{ github.repository }}
