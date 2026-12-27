@@ -142,12 +142,13 @@ jobs:
           name: checksums
           path: release-checksums/
 
-      - name: Verify downloaded artifacts and SHA-256 checksums
+      - name: Verify downloaded artifacts, checksums, and checkout commit
         shell: bash
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           test "$GITHUB_REF_NAME" = "v$version"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(find release-dist -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 2
           test "$(find release-checksums -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 1
           test -f "release-dist/deid_audit-${version}-py3-none-any.whl"
@@ -155,6 +156,46 @@ jobs:
           test -f "release-checksums/SHA256SUMS.txt"
           test "$(wc -l < release-checksums/SHA256SUMS.txt)" -eq 2
           (cd release-dist && sha256sum --check --strict ../release-checksums/SHA256SUMS.txt)
+
+      - name: Verify remote tag target matches GITHUB_SHA
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import json
+          import os
+          import subprocess
+          import sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          expected_sha = os.environ["GITHUB_SHA"]
+
+          ref_proc = subprocess.run(
+              ["gh", "api", f"repos/{repo}/git/ref/tags/{tag}"],
+              check=False,
+              capture_output=True,
+              text=True,
+          )
+          if ref_proc.returncode != 0:
+              sys.exit(f"Remote tag refs/tags/{tag} check failed: {ref_proc.stderr.strip()}")
+          obj = json.loads(ref_proc.stdout)["object"]
+          target_sha = obj["sha"]
+          if obj.get("type") == "tag":
+              tag_proc = subprocess.run(
+                  ["gh", "api", f"repos/{repo}/git/tags/{target_sha}"],
+                  check=False,
+                  capture_output=True,
+                  text=True,
+              )
+              if tag_proc.returncode != 0:
+                  sys.exit(f"Annotated tag dereference failed: {tag_proc.stderr.strip()}")
+              target_sha = json.loads(tag_proc.stdout)["object"]["sha"]
+          if target_sha != expected_sha:
+              sys.exit(
+                  f"Remote tag {tag} points to {target_sha}, expected {expected_sha}"
+              )
+          print(f"Verified remote tag {tag} resolves to {target_sha}")
 
       - name: Extract release notes from CHANGELOG.md
         shell: python
@@ -203,15 +244,51 @@ jobs:
           sdist="release-dist/deid_audit-${version}.tar.gz"
           sums="release-checksums/SHA256SUMS.txt"
 
-          expected_assets="$(printf '%s\n' "SHA256SUMS.txt" "$(basename "$sdist")" "$(basename "$wheel")" | sort)"
-          if existing_json="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets 2>/dev/null)"; then
-            actual_assets="$(printf '%s' "$existing_json" | python -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(sorted(a["name"] for a in d.get("assets", []))))')"
-            is_draft="$(printf '%s' "$existing_json" | python -c 'import json,sys; print(str(json.load(sys.stdin).get("isDraft", False)).lower())')"
-            if [ "$is_draft" = "false" ] && [ "$actual_assets" = "$expected_assets" ]; then
-              echo "GitHub Release $GITHUB_REF_NAME already exists with expected verified assets; skipping creation."
-              exit 0
-            fi
-            echo "::error::GitHub Release $GITHUB_REF_NAME already exists in an unexpected or incomplete state; refusing to overwrite or delete."
+          view_stderr_file="$(mktemp)"
+          if existing_json="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,tagName,assets 2>"$view_stderr_file")"; then
+            rm -f "$view_stderr_file"
+            EXISTING_JSON="$existing_json" WHEEL_PATH="$wheel" SDIST_PATH="$sdist" SUMS_PATH="$sums" python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import sys
+
+          expected_files = [
+              pathlib.Path(os.environ["WHEEL_PATH"]),
+              pathlib.Path(os.environ["SDIST_PATH"]),
+              pathlib.Path(os.environ["SUMS_PATH"]),
+          ]
+          expected = {
+              p.name: (p.stat().st_size, hashlib.sha256(p.read_bytes()).hexdigest())
+              for p in expected_files
+          }
+          release = json.loads(os.environ["EXISTING_JSON"])
+          if release.get("isDraft") is not False or release.get("tagName") != os.environ["GITHUB_REF_NAME"]:
+              print("::error::Existing release is a draft or mismatched tag; refusing to overwrite.", file=sys.stderr)
+              sys.exit(1)
+          assets = {a["name"]: a for a in release.get("assets", [])}
+          if sorted(assets) != sorted(expected):
+              print(f"::error::Existing release assets {sorted(assets)} differ from expected {sorted(expected)}.", file=sys.stderr)
+              sys.exit(1)
+          for name, (exp_size, exp_sha) in expected.items():
+              asset = assets[name]
+              if asset.get("state") != "uploaded" or asset.get("size") != exp_size:
+                  print(f"::error::Existing asset {name} has incomplete state or size mismatch.", file=sys.stderr)
+                  sys.exit(1)
+              digest = asset.get("digest") or ""
+              if digest and digest.lower() != f"sha256:{exp_sha}":
+                  print(f"::error::Existing asset {name} SHA-256 digest mismatch.", file=sys.stderr)
+                  sys.exit(1)
+          print(f"GitHub Release {os.environ['GITHUB_REF_NAME']} already exists with verified matching assets; skipping creation.")
+          PY
+            exit 0
+          fi
+
+          view_stderr="$(cat "$view_stderr_file")"
+          rm -f "$view_stderr_file"
+          if ! printf '%s' "$view_stderr" | grep -qi "release not found"; then
+            echo "::error::Failed to query existing GitHub Release state: $view_stderr" >&2
             exit 1
           fi
 

@@ -206,11 +206,15 @@ def test_release_workflow_github_release_job_contract() -> None:
     assert "attestations: write" not in gh_rel
     assert "environment:" not in gh_rel
     assert "sha256sum --check --strict" in gh_rel
+    assert "git/ref/tags/" in gh_rel
+    assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in gh_rel
     assert 'gh release view "$GITHUB_REF_NAME"' in gh_rel
     assert 'gh release create "$GITHUB_REF_NAME"' in gh_rel
     assert "--verify-tag" in gh_rel
     assert "CHANGELOG.md" in gh_rel
     assert "SHA256SUMS.txt" in gh_rel
+    assert "release not found" in gh_rel
+    assert 'digest.lower() != f"sha256:{exp_sha}"' in gh_rel
 
     # Confirm CHANGELOG.md contains a non-empty section for the current source version.
     version = release.read_source_version(ROOT)
