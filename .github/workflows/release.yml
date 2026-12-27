@@ -117,3 +117,109 @@ jobs:
         with:
           packages-dir: dist/
           verify-metadata: true
+
+  create-github-release:
+    name: Create GitHub Release from verified artifacts
+    needs: [build-and-verify, attest-and-publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out release tag for CHANGELOG.md
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: release-dist/
+
+      - name: Download checksums
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checksums
+          path: release-checksums/
+
+      - name: Verify downloaded artifacts and SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          test "$GITHUB_REF_NAME" = "v$version"
+          test "$(find release-dist -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 2
+          test "$(find release-checksums -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 1
+          test -f "release-dist/deid_audit-${version}-py3-none-any.whl"
+          test -f "release-dist/deid_audit-${version}.tar.gz"
+          test -f "release-checksums/SHA256SUMS.txt"
+          test "$(wc -l < release-checksums/SHA256SUMS.txt)" -eq 2
+          (cd release-dist && sha256sum --check --strict ../release-checksums/SHA256SUMS.txt)
+
+      - name: Extract release notes from CHANGELOG.md
+        shell: python
+        env:
+          NOTES_PATH: ${{ runner.temp }}/release-notes.md
+        run: |
+          import os
+          import pathlib
+          import re
+          import sys
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          if not re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", tag):
+              sys.exit(f"Unexpected release tag format: {tag!r}")
+          version = tag[1:]
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          heading_re = re.compile(rf"^## \[{re.escape(version)}\](?:\s|$)", re.MULTILINE)
+          match = heading_re.search(changelog)
+          if match is None:
+              sys.exit(f"CHANGELOG.md has no section for version {version}")
+          start = changelog.find("\n", match.end())
+          if start == -1:
+              sys.exit(f"CHANGELOG.md section for {version} is empty")
+          next_heading = re.search(r"^## \[", changelog[start + 1 :], re.MULTILINE)
+          end = start + 1 + next_heading.start() if next_heading else len(changelog)
+          body = changelog[start + 1 : end].strip()
+          if not body:
+              sys.exit(f"CHANGELOG.md section for {version} has no notes")
+
+          if re.search(r"(?:[A-Za-z]:\\|/Users/|/home/|file://)", body):
+              sys.exit("Extracted release notes contain disallowed local path reference")
+
+          notes = f"# deid-audit {tag}\n\n{body}\n"
+          pathlib.Path(os.environ["NOTES_PATH"]).write_text(notes, encoding="utf-8")
+          print(f"Prepared release notes for {tag} ({len(notes)} chars)")
+
+      - name: Create GitHub Release (idempotent on rerun)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES_PATH: ${{ runner.temp }}/release-notes.md
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          wheel="release-dist/deid_audit-${version}-py3-none-any.whl"
+          sdist="release-dist/deid_audit-${version}.tar.gz"
+          sums="release-checksums/SHA256SUMS.txt"
+
+          expected_assets="$(printf '%s\n' "SHA256SUMS.txt" "$(basename "$sdist")" "$(basename "$wheel")" | sort)"
+          if existing_json="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets 2>/dev/null)"; then
+            actual_assets="$(printf '%s' "$existing_json" | python -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(sorted(a["name"] for a in d.get("assets", []))))')"
+            is_draft="$(printf '%s' "$existing_json" | python -c 'import json,sys; print(str(json.load(sys.stdin).get("isDraft", False)).lower())')"
+            if [ "$is_draft" = "false" ] && [ "$actual_assets" = "$expected_assets" ]; then
+              echo "GitHub Release $GITHUB_REF_NAME already exists with expected verified assets; skipping creation."
+              exit 0
+            fi
+            echo "::error::GitHub Release $GITHUB_REF_NAME already exists in an unexpected or incomplete state; refusing to overwrite or delete."
+            exit 1
+          fi
+
+          gh release create "$GITHUB_REF_NAME" \
+            "$wheel" \
+            "$sdist" \
+            "$sums" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "deid-audit $GITHUB_REF_NAME" \
+            --notes-file "$NOTES_PATH"

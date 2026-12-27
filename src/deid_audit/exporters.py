@@ -33,7 +33,7 @@ from deid_audit.verdict import Verdict, evaluate_verdict
 SARIF_SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json"
 SARIF_VERSION = "2.1.0"
 TOOL_NAME = "deid-audit"
-TOOL_VERSION = "0.1.0"
+TOOL_VERSION = "0.1.1"
 
 
 @dataclass(frozen=True, slots=True)

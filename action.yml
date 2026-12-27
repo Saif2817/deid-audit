@@ -1,9 +1,7 @@
 name: "deid-audit FHIR Privacy Regression Gate"
 description: >-
-  Run offline-first FHIR R4 privacy regression checks, policy verification, and
-  residual-identifier detection. FOR SYNTHETIC, NON-IDENTIFIABLE FIXTURES ONLY
-  ON HOSTED RUNNERS -- NEVER RUN ON REAL PATIENT DATA IN HOSTED CI. Not a
-  compliance certification or anonymization guarantee.
+  Offline FHIR R4 privacy regression gate with value-free SARIF. Synthetic
+  fixtures only; not compliance certification.
 
 branding:
   icon: "shield"

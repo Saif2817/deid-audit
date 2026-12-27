@@ -174,6 +174,13 @@ def _build_parser() -> _SafeArgumentParser:
             "Does not certify regulatory compliance or guarantee complete anonymization."
         ),
     )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"{TOOL_NAME} {TOOL_VERSION}",
+        help="Print tool version and exit.",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     # check

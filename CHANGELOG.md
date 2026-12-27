@@ -4,6 +4,33 @@ All notable changes to `deid-audit` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - Maintenance Release
+
+### Added
+- **CLI version flag:** Added `-V` / `--version` top-level CLI flag (exits `0`)
+  while preserving `deid-audit version` JSON output (`supported_fhir_version`
+  and bundled profile versions) unchanged.
+- **Automated post-PyPI GitHub Release:** Added `create-github-release` job to
+  `.github/workflows/release.yml` (`needs: [build-and-verify, attest-and-publish]`,
+  job-scoped `contents: write`), verifying downloaded `.whl` and `.tar.gz`
+  SHA-256 digests against `SHA256SUMS.txt`, handling existing releases
+  idempotently, and publishing via `gh release create "$GITHUB_REF_NAME" --verify-tag`
+  with notes extracted from `CHANGELOG.md`.
+
+### Changed
+- **PEP 639 license metadata:** Updated `pyproject.toml` to emit
+  `License-Expression: Apache-2.0` and `License-File` entries for `LICENSE` and
+  `NOTICE` (compatible with `flit-core==4.2.0` and `twine check --strict`), with
+  empty `Requires-Dist`.
+- **Canonical Apache-2.0 `LICENSE`:** Normalized root `LICENSE` to the
+  canonical Apache License, Version 2.0 text for clean SPDX detection while
+  preserving `NOTICE` attributions intact.
+- **Documentation & Marketplace metadata:** Updated `README.md`, `action.yml`,
+  `examples/quickstart/README.md`, and `docs/SUPPLY_CHAIN_PINS.md` with clear
+  `pip install deid-audit` instructions, pinned GitHub Action usage, Marketplace
+  `description` length compliance, and accurate `upload-sarif` pin
+  documentation.
+
 ## [0.1.0] - Unreleased (Release Candidate)
 
 `deid-audit` is an independent, offline-first FHIR privacy regression testing,
