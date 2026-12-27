@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import email.parser
 import importlib.util
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+from packaging.metadata import Metadata
 
 from deid_audit.cli import main as cli_main
 
@@ -134,24 +137,26 @@ def test_missing_sdist_and_wrong_version_are_rejected(dist: Path) -> None:
     [
         (b"Name: deid-audit\n", b"Name: deid-audit\nRequires-Dist: requests\n", "dependencies"),
         (b"Requires-Python: >=3.11", b"Requires-Python: not-a-specifier", "invalid metadata"),
-        (b"Version: 0.1.0\n", b"Version: 0.1.1\n", "expected"),
+        (b"__CURRENT_VERSION__", b"Version: 9.9.9\n", "expected"),
         (b"text/markdown", b"text/plain", "Markdown"),
     ],
 )
 def test_invalid_wheel_metadata_is_rejected(
     dist: Path, old: bytes, new: bytes, message: str
 ) -> None:
+    version = release.read_source_version(ROOT)
+    target_old = f"Version: {version}\n".encode("ascii") if old == b"__CURRENT_VERSION__" else old
     wheel = next(dist.glob("*.whl"))
     with zipfile.ZipFile(wheel) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
     meta = next(name for name in members if name.endswith("METADATA"))
-    assert old in members[meta]
-    members[meta] = members[meta].replace(old, new, 1)
+    assert target_old in members[meta]
+    members[meta] = members[meta].replace(target_old, new, 1)
     with zipfile.ZipFile(wheel, "w") as archive:
         for name, data in members.items():
             archive.writestr(name, data)
     with pytest.raises(release.ReleaseError, match=message):
-        release.verify_dist(dist, release.read_source_version(ROOT))
+        release.verify_dist(dist, version)
 
 
 # --- Workflow wiring --------------------------------------------------------------------
@@ -172,11 +177,126 @@ def test_release_workflow_finishes_every_check_before_publishing() -> None:
 
 
 def test_every_third_party_action_is_pinned_to_a_commit() -> None:
-    for rel in ("action.yml", ".github/workflows/ci.yml", ".github/workflows/release.yml"):
+    files = (
+        "action.yml",
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        ".github/workflows/verify-public-security.yml",
+    )
+    for rel in files:
         refs = re.findall(r"uses:\s*(\S+)", (ROOT / rel).read_text(encoding="utf-8"))
         assert refs
         for ref in refs:
-            assert ref.startswith("./") or re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", ref), ref
+            ok = ref.startswith("./") or re.fullmatch(r"[\w.-]+(?:/[\w.-]+)+@[0-9a-f]{40}", ref)
+            assert ok, ref
+
+
+def test_release_workflow_github_release_job_contract() -> None:
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    top, rest = text.split("jobs:", 1)
+    assert "contents: read" in top
+    assert "contents: write" not in top
+    assert "id-token: write" not in top
+
+    before_rel, gh_rel = rest.split("  create-github-release:", 1)
+    assert "  attest-and-publish:" in before_rel
+    assert "needs: [build-and-verify, attest-and-publish]" in gh_rel
+    assert "contents: write" in gh_rel
+    assert "id-token: write" not in gh_rel
+    assert "attestations: write" not in gh_rel
+    assert "environment:" not in gh_rel
+    assert "sha256sum --check --strict" in gh_rel
+    assert 'gh release view "$GITHUB_REF_NAME"' in gh_rel
+    assert 'gh release create "$GITHUB_REF_NAME"' in gh_rel
+    assert "--verify-tag" in gh_rel
+    assert "CHANGELOG.md" in gh_rel
+    assert "SHA256SUMS.txt" in gh_rel
+
+    # Confirm CHANGELOG.md contains a non-empty section for the current source version.
+    version = release.read_source_version(ROOT)
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    m = re.search(rf"^## \[{re.escape(version)}\](?:\s|$)", changelog, flags=re.MULTILINE)
+    assert m is not None
+    start = changelog.find("\n", m.end())
+    assert start != -1
+    nxt = re.search(r"^## \[", changelog[start + 1 :], flags=re.MULTILINE)
+    end = start + 1 + nxt.start() if nxt else len(changelog)
+    section = changelog[start + 1 : end].strip()
+    assert section
+    assert not re.search(r"(?:[A-Za-z]:\\|/Users/|/home/|file://)", section)
+
+
+def test_pep639_wheel_and_sdist_metadata(dist: Path) -> None:
+    version = release.read_source_version(ROOT)
+    wheel = dist / f"deid_audit-{version}-py3-none-any.whl"
+    sdist = dist / f"deid_audit-{version}.tar.gz"
+    assert wheel.is_file()
+    assert sdist.is_file()
+
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+        assert f"deid_audit-{version}.dist-info/licenses/LICENSE" in names
+        assert f"deid_audit-{version}.dist-info/licenses/NOTICE" in names
+        raw_wheel_meta = archive.read(f"deid_audit-{version}.dist-info/METADATA")
+
+    msg = email.parser.BytesParser().parsebytes(raw_wheel_meta)
+    assert msg["License-Expression"] == "Apache-2.0"
+    assert sorted(msg.get_all("License-File") or []) == ["LICENSE", "NOTICE"]
+    assert msg.get_all("Requires-Dist") is None
+    assert not any(c.startswith("License ::") for c in (msg.get_all("Classifier") or []))
+
+    parsed_wheel = Metadata.from_email(raw_wheel_meta, validate=True)
+    assert parsed_wheel.license_expression == "Apache-2.0"
+    assert sorted(parsed_wheel.license_files or []) == ["LICENSE", "NOTICE"]
+
+    with tarfile.open(sdist, "r:gz") as archive:
+        member = archive.extractfile(f"deid_audit-{version}/PKG-INFO")
+        assert member is not None
+        raw_sdist_meta = member.read()
+    parsed_sdist = Metadata.from_email(raw_sdist_meta, validate=True)
+    assert parsed_sdist.license_expression == "Apache-2.0"
+    assert sorted(parsed_sdist.license_files or []) == ["LICENSE", "NOTICE"]
+    assert not parsed_sdist.requires_dist
+
+
+def test_action_yml_marketplace_metadata_and_canonical_license() -> None:
+    text = (ROOT / "action.yml").read_text(encoding="utf-8")
+    name_m = re.search(r'^name:\s*"([^"]+)"', text, flags=re.MULTILINE)
+    assert name_m is not None
+    action_name = name_m.group(1)
+    assert 3 <= len(action_name) <= 100
+    assert "github" not in action_name.lower()
+
+    desc_m = re.search(r"^description:\s*>-\n((?:[ ]+[^\n]+\n)+)", text, flags=re.MULTILINE)
+    assert desc_m is not None
+    description = " ".join(line.strip() for line in desc_m.group(1).splitlines() if line.strip())
+    assert 1 <= len(description) <= 125
+    assert "synthetic" in description.lower()
+
+    icon_m = re.search(r'^\s+icon:\s*"([^"]+)"', text, flags=re.MULTILINE)
+    color_m = re.search(r'^\s+color:\s*"([^"]+)"', text, flags=re.MULTILINE)
+    assert icon_m is not None
+    assert color_m is not None
+    assert icon_m.group(1) == "shield"
+    assert color_m.group(1) in {
+        "white",
+        "black",
+        "yellow",
+        "blue",
+        "green",
+        "orange",
+        "red",
+        "purple",
+        "gray-dark",
+    }
+
+    license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "Apache License" in license_text
+    assert "Version 2.0, January 2004" in license_text
+    assert "END OF TERMS AND CONDITIONS" in license_text
+    assert "You may choose to offer,\n      and charge a fee for" in license_text
+    notice_text = (ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert "Apache License, Version 2.0" in notice_text
 
 
 # --- Action package-spec ----------------------------------------------------------------

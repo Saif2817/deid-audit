@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from deid_audit import __version__
 from deid_audit.cli import main as cli_main
-from deid_audit.exporters import SARIF_SCHEMA_URI, SARIF_VERSION
+from deid_audit.exporters import SARIF_SCHEMA_URI, SARIF_VERSION, TOOL_VERSION
 from deid_audit.sanitizer import LogEvent, RuleId, SafeLogger
 
 
@@ -31,6 +32,28 @@ def test_cli_version_and_explain(capsys: pytest.CaptureFixture[str]) -> None:
     assert rule_doc["rule_id"] == "HIPAA-ZIP-001"
     assert rule_doc["verification_status"] == "verified"
     assert "036" in rule_doc["exceptions_and_limitations"]
+
+
+def test_cli_version_flags_and_subcommand_parity(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli_main(["version"]) == 0
+    ver_cap = capsys.readouterr()
+    assert ver_cap.err == ""
+    ver_doc = json.loads(ver_cap.out)
+    assert ver_doc["tool"] == "deid-audit"
+    assert ver_doc["version"] == __version__ == TOOL_VERSION
+    assert ver_doc["supported_fhir_version"] == "4.0.1"
+
+    for flag in ("--version", "-V"):
+        assert cli_main([flag]) == 0
+        cap = capsys.readouterr()
+        assert cap.err == ""
+        assert cap.out.strip() == f"deid-audit {ver_doc['version']}"
+
+    # --version is top-level only; subcommand usage remains rejected value-freely.
+    assert cli_main(["check", "--version"]) == 3
+    err_cap = capsys.readouterr()
+    assert err_cap.out == ""
+    assert "ERR_CLI_ARGUMENT" in err_cap.err
 
 
 def test_cli_demo_detects_all_four_synthetic_defects(capsys: pytest.CaptureFixture[str]) -> None:

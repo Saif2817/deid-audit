@@ -11,7 +11,10 @@ regulatory compliance.
 
 ## Commands and Expected Outcomes
 
-Run from the repository root (or adjust the path to `examples/quickstart/`):
+Requires Python `>=3.11` on **Linux**, **Windows**, or **macOS**
+(`pip install deid-audit`). Verify installation with `deid-audit --version`
+or `deid-audit version`, then run from the repository root (or adjust the path
+to `examples/quickstart/`):
 
 1. **Clean bundle -> `PASS` (exit `0`)**
 

@@ -7,10 +7,10 @@ boundaries.
 
 - **Runtime:** Python `>=3.11`, **zero runtime dependencies**
   (`dependencies = []`; Python standard library only under `src/deid_audit/`).
-- **Supported Matrix:** Python 3.11, 3.12, and 3.13 on Windows, Linux, and macOS.
-  The [CI workflow](.github/workflows/ci.yml) runs the full suite on all nine
-  combinations; see its latest run for current results. Compatibility with `3.14+`
-  is not claimed.
+- **Supported Matrix:** **Linux**, **Windows**, and **macOS** on Python
+  `>=3.11` (Python `3.11`, `3.12`, and `3.13` tested across every cell of the
+  [CI workflow](.github/workflows/ci.yml)). Compatibility with `3.14+` is not
+  claimed.
 - **Supported FHIR Version:** HL7® FHIR® R4 (`4.0.1`).
 - **Status:** Pre-1.0. See [CHANGELOG.md](CHANGELOG.md) for what each version
   contains, and the repository's Releases page for what has been published.
@@ -51,12 +51,26 @@ content rules separately from whichever engine produced the data.
 
 ## Installation
 
-`deid-audit` has **zero runtime dependencies** (`dependencies = []`).
+`deid-audit` requires **Python `>=3.11`** (tested on **Linux**, **Windows**, and
+**macOS** across Python `3.11`–`3.13`) and has **zero runtime dependencies**
+(`dependencies = []`).
+
+From PyPI:
+
+```text
+pip install deid-audit
+```
+
+Or install explicitly without dependency resolution (`Requires-Dist` is empty):
+
+```text
+python -m pip install --no-deps deid-audit
+```
 
 From a locally built wheel (100% offline):
 
 ```text
-python -m pip install --no-deps --no-index path/to/deid_audit-0.1.0-py3-none-any.whl
+python -m pip install --no-deps --no-index path/to/deid_audit-0.1.1-py3-none-any.whl
 ```
 
 From a local source checkout (install hash-pinned `flit-core` first, then
@@ -67,10 +81,10 @@ python -m pip install --require-hashes --no-deps --no-cache-dir -r requirements-
 python -m pip install --no-build-isolation --no-deps --no-cache-dir .
 ```
 
-*(Installing by name, `python -m pip install --no-deps deid-audit`, works only for
-versions that have been published to PyPI. Downloading wheels or
-`requirements-build.lock` from PyPI is installation/build-time network access,
-distinct from `deid-audit`'s offline runtime.)*
+*(Downloading packages or `requirements-build.lock` from PyPI is
+installation/build-time network access, distinct from `deid-audit`'s offline
+runtime. Once installed, `deid-audit` executes strictly offline using Python's
+standard library.)*
 
 ## Quick Start (100% Synthetic)
 
@@ -201,6 +215,7 @@ A confirmed violation in the same run still takes precedence and returns `FAIL`.
 deid-audit explain --list-profiles
 deid-audit explain --list-rules --profile hipaa-safe-harbor-tech-subset-r4
 deid-audit explain HIPAA-ZIP-001
+deid-audit --version
 deid-audit version
 ```
 
@@ -338,7 +353,10 @@ Precedence is strictly `ERROR (3) > FAIL (1) > INCONCLUSIVE (2) > PASS (0)`.
 > hosted CI runners, workflow artifacts, or Code Scanning uploads.
 
 Inside a checkout of this repository, call the action with `uses: ./`. From another
-repository, pin it to the full commit SHA of a published release.
+repository, reference a release tag such as `Saif2817/deid-audit@v0.1.1` or, for
+stronger supply-chain immutability, pin the action to the full 40-character
+commit SHA of the published release (verify upstream pins before adopting in
+external workflows):
 
 ```yaml
 jobs:
@@ -351,7 +369,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run deid-audit
         id: deid-audit
-        uses: ./  # Elsewhere: Saif2817/deid-audit@<full-commit-sha-of-a-release>
+        uses: Saif2817/deid-audit@v0.1.1  # Or pin by 40-char commit SHA for immutability (within this repo: ./)
         with:
           mode: check
           output-path: examples/quickstart/clean_bundle.json
@@ -361,7 +379,7 @@ jobs:
           report-path: deid-audit-report.sarif
       - name: Upload value-free SARIF
         if: ${{ !cancelled() && steps.deid-audit.outputs.sarif-ready == 'true' }}
-        uses: github/codeql-action/upload-sarif@<full-commit-sha>
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ steps.deid-audit.outputs.report-path }}
 ```
@@ -378,7 +396,7 @@ matter. The condition above handles this:
   `continue-on-error` to the audit step; that would turn a failed audit green.
 
 **Choosing the installed version.** By default the action installs its own checkout.
-`package-spec` accepts only an exact version (`0.1.0`), resolved as a wheel from PyPI, or
+`package-spec` accepts only an exact version (`0.1.1`), resolved as a wheel from PyPI, or
 the path of an existing local `deid_audit-X.Y.Z-py3-none-any.whl`. pip options, URLs,
 directories, other packages, and version ranges are rejected before pip runs.
 
