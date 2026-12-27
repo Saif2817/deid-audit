@@ -1,4 +1,4 @@
-"""Acceptance tests for WP-03 CLI, SARIF/JSON/Markdown exporters, and 12-channel value-free."""
+"""Acceptance tests for the CLI, SARIF/JSON/Markdown exporters, and value-free channels."""
 
 from __future__ import annotations
 

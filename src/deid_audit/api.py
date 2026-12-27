@@ -37,9 +37,12 @@ from deid_audit.parser import parse_json_bytes, parse_ndjson_line
 from deid_audit.policy import (
     BUILTIN_PROFILE_NAMES,
     PolicyProfile,
+    RuleCoverage,
+    date_precision_scope_is_limited,
     evaluate_policy_resource,
     load_builtin_profile,
     load_profile,
+    profile_has_executable_rules,
 )
 from deid_audit.sanitizer import (
     NONE_FILE_ALIAS,
@@ -64,6 +67,7 @@ _SUPPRESSIBLE_COVERAGE_REASONS: dict[CoverageReason, ExplicitExclusion] = {
     CoverageReason.UNSUPPORTED_BINARY_PAYLOAD: ExplicitExclusion.EXCLUDED_ATTACHMENT_MIME,
     CoverageReason.EXTERNAL_UNVERIFIABLE: ExplicitExclusion.OUT_OF_SCOPE_RESOURCE_TYPE,
     CoverageReason.MISSING_REFERENCE_YEAR: ExplicitExclusion.SYNTHETIC_PROFILE_SUBSET,
+    CoverageReason.UNSUPPORTED_RESOURCE_TYPE: ExplicitExclusion.OUT_OF_SCOPE_RESOURCE_TYPE,
 }
 
 
@@ -161,6 +165,7 @@ def _load_target_inputs(
     limits: ResourceLimits,
     *,
     report_output_path: Path | None = None,
+    alias_prefix: str = "input",
 ) -> tuple[
     Path,
     list[AcceptedInput],
@@ -194,6 +199,7 @@ def _load_target_inputs(
             target_abs,
             limits,
             output_path=report_output_path,
+            alias_prefix=alias_prefix,
         )
         # If the input root itself was NOT rejected as a link/reparse point,
         # treat internal skipped symlinks/junctions/reparse points/hard links
@@ -234,10 +240,11 @@ def _load_target_inputs(
             True,
         )
     # Use open_verified_readonly to enforce symlink/junction/reparse/nlink checks.
-    fd, fst = open_verified_readonly(target_abs, parent, file_alias="input_001")
+    alias = f"{alias_prefix}_001"
+    fd, fst = open_verified_readonly(target_abs, parent, file_alias=alias)
     os.close(fd)
     single = AcceptedInput(
-        alias="input_001",
+        alias=alias,
         canonical_path=target_abs,
         size_bytes=fst.st_size,
         dev=fst.st_dev,
@@ -250,8 +257,22 @@ def _load_target_inputs(
             [single],
             input_is_file=True,
         )
-    rel_map = {"input_001": target_abs.name}
+    rel_map = {alias: target_abs.name}
     return parent, [single], [], [], rel_map, True
+
+
+def _count_resources(document: dict[str, object]) -> int:
+    """Count a document's top-level and nested resources, at least one per document."""
+    count = 0
+    stack: list[object] = [document]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            count += "resourceType" in current
+            stack.extend(current.values())
+        elif isinstance(current, list):
+            stack.extend(current)
+    return max(count, 1)
 
 
 def _parse_all_inputs(
@@ -259,10 +280,33 @@ def _parse_all_inputs(
     accepted: list[AcceptedInput],
     limits: ResourceLimits,
     budget: InputBudget,
+    *,
+    bound_resources: bool = False,
 ) -> tuple[list[IndexedResource], list[AuditError], list[CoverageReason]]:
+    """Parse every accepted input into memory.
+
+    bound_resources enforces max_resources while parsing. It is used for the source side
+    of a diff, which never passes through the resource-counting walker.
+    """
     items: list[IndexedResource] = []
     errors: list[AuditError] = []
     reasons: list[CoverageReason] = []
+    resource_count = 0
+
+    def _retain(item: IndexedResource) -> None:
+        nonlocal resource_count
+        if bound_resources:
+            resource_count += _count_resources(item.resource)
+            if resource_count > limits.max_resources:
+                raise AuditException(
+                    AuditError(
+                        ErrorCode.ERR_RESOURCE_LIMIT,
+                        file_alias=item.file_alias,
+                        line_number=item.line_number,
+                    )
+                )
+        items.append(item)
+
     for entry in accepted:
         suffix = entry.canonical_path.suffix.lower()
         try:
@@ -281,7 +325,7 @@ def _parse_all_inputs(
                         )
                         reasons.append(CoverageReason.PARTIAL_EXECUTION_ERROR)
                         continue
-                    items.append(
+                    _retain(
                         IndexedResource(
                             resource=parsed,
                             file_alias=entry.alias,
@@ -297,7 +341,7 @@ def _parse_all_inputs(
                     )
                     reasons.append(CoverageReason.PARTIAL_EXECUTION_ERROR)
                     continue
-                items.append(IndexedResource(resource=parsed, file_alias=entry.alias))
+                _retain(IndexedResource(resource=parsed, file_alias=entry.alias))
         except AuditException as exc:
             errors.append(exc.error)
             if exc.error.error_code in (
@@ -308,6 +352,8 @@ def _parse_all_inputs(
                 ErrorCode.ERR_RESOURCE_LIMIT,
             ):
                 reasons.append(CoverageReason.RESOURCE_LIMIT_REACHED)
+                if exc.error.error_code == ErrorCode.ERR_RESOURCE_LIMIT:
+                    break
             else:
                 reasons.append(CoverageReason.PARTIAL_EXECUTION_ERROR)
     return items, errors, reasons
@@ -321,18 +367,19 @@ def _load_manifest_file(
     m_abs = Path(os.path.abspath(str(manifest_path)))
     if m_abs.suffix.lower() != ".json":
         raise AuditException(AuditError(ErrorCode.ERR_CORRESPONDENCE_MANIFEST))
-    fd, fst = open_verified_readonly(m_abs, m_abs.parent)
+    alias = "manifest_001"
+    fd, fst = open_verified_readonly(m_abs, m_abs.parent, file_alias=alias)
     os.close(fd)
     item = AcceptedInput(
-        alias="input_001",
+        alias=alias,
         canonical_path=m_abs,
         size_bytes=fst.st_size,
         dev=fst.st_dev,
         ino=fst.st_ino,
     )
     raw = read_bounded_json_document(item, m_abs.parent, limits)
-    parsed = parse_json_bytes(raw, limits, file_alias="input_001")
-    return parse_correspondence_manifest(parsed, limits, file_alias="input_001")
+    parsed = parse_json_bytes(raw, limits, file_alias=alias)
+    return parse_correspondence_manifest(parsed, limits, file_alias=alias)
 
 
 def _apply_allow_unsupported(
@@ -352,6 +399,26 @@ def _apply_allow_unsupported(
         tuple(dict.fromkeys(kept)),
         tuple(dict.fromkeys(out_excl)),
     )
+
+
+def _record_rule_coverage(
+    profile: PolicyProfile,
+    coverage: RuleCoverage,
+    resources_scanned: int,
+    reasons: list[CoverageReason],
+    exclusions: list[ExplicitExclusion],
+) -> int:
+    """Report vacuous or limited rule scope and return the evaluated policy rule count."""
+    if coverage.saw_type_without_dedicated_rules:
+        exclusions.append(ExplicitExclusion.OUT_OF_SCOPE_RESOURCE_TYPE)
+    count = len(coverage.evaluated_rules)
+    if count == 0 and resources_scanned > 0:
+        reasons.append(
+            CoverageReason.NO_APPLICABLE_RULES
+            if profile_has_executable_rules(profile)
+            else CoverageReason.ALL_RULES_DISABLED
+        )
+    return count
 
 
 def _assemble_outcome(
@@ -454,7 +521,7 @@ def run_check_outcome(config: CheckConfig) -> AuditOutcome:
         return _error_report(exc.error, mode="check", profile=profile)
 
     resources_scanned = 0
-    rules_evaluated = len(profile.rules)
+    rule_coverage = RuleCoverage()
     saw_meta_last_updated = False
     stop_early = False
 
@@ -487,6 +554,7 @@ def run_check_outcome(config: CheckConfig) -> AuditOutcome:
             reference_year=config.reference_year,
             allowlisted_url_prefixes=config.allowlisted_url_prefixes,
             walked_nodes=wres.nodes,
+            coverage=rule_coverage,
         )
         findings.extend(p_findings)
         reasons.extend(pol_reasons)
@@ -606,6 +674,9 @@ def run_check_outcome(config: CheckConfig) -> AuditOutcome:
             errors.append(AuditError(ErrorCode.ERR_FINDING_LIMIT))
         reasons.append(CoverageReason.RESOURCE_LIMIT_REACHED)
 
+    rules_evaluated = _record_rule_coverage(
+        profile, rule_coverage, resources_scanned, reasons, exclusions
+    )
     return _assemble_outcome(
         mode="check",
         profile=profile,
@@ -652,8 +723,12 @@ def _execute_diff_core(
     findings: list[Finding] = []
     walk_budget = WalkBudget(limits=limits)
     resources_scanned = 0
-    rules_evaluated = len(profile.rules) + 1  # +1 for differential canary rule set
+    rule_coverage = RuleCoverage()
+    canary_rules_evaluated = 0
     stop_early = False
+
+    if temporal_policy == "uniform_shift" and date_precision_scope_is_limited(profile):
+        exclusions.append(ExplicitExclusion.DATE_PRECISION_RULE_EXCLUDED)
 
     try:
         canary_store = extract_canaries(
@@ -661,6 +736,13 @@ def _execute_diff_core(
             limits,
             file_alias=NONE_FILE_ALIAS,
         )
+        # A comparison against nothing must not pass on the strength of policy rules alone.
+        if not source_items:
+            reasons.append(CoverageReason.EMPTY_INPUT)
+        elif canary_store.token_count == 0:
+            reasons.append(CoverageReason.NO_APPLICABLE_RULES)
+        else:
+            canary_rules_evaluated = 1  # the differential canary rule set
 
         for item in output_items:
             wres = walk_fhir_resource(
@@ -695,6 +777,7 @@ def _execute_diff_core(
                 reference_year=reference_year,
                 allowlisted_url_prefixes=allowlisted_url_prefixes,
                 walked_nodes=wres.nodes,
+                coverage=rule_coverage,
             )
             findings.extend(p_findings)
             reasons.extend(pol_reasons)
@@ -753,11 +836,14 @@ def _execute_diff_core(
             errors.append(AuditError(ErrorCode.ERR_FINDING_LIMIT))
         reasons.append(CoverageReason.RESOURCE_LIMIT_REACHED)
 
+    policy_rules_evaluated = _record_rule_coverage(
+        profile, rule_coverage, resources_scanned, reasons, exclusions
+    )
     return _assemble_outcome(
         mode=mode,
         profile=profile,
         resources_scanned=resources_scanned,
-        rules_evaluated=rules_evaluated,
+        rules_evaluated=policy_rules_evaluated + canary_rules_evaluated,
         findings=findings,
         reasons=reasons,
         exclusions=exclusions,
@@ -794,7 +880,7 @@ def run_diff_outcome(config: DiffConfig) -> AuditOutcome:
 
     try:
         src_root, src_accepted, src_err, src_rsn, _src_rel, src_is_file = _load_target_inputs(
-            config.source_path, config.limits
+            config.source_path, config.limits, alias_prefix="source"
         )
         out_root, out_accepted, out_err, out_rsn, out_rel, _out_is_file = _load_target_inputs(
             config.output_path,
@@ -815,7 +901,9 @@ def run_diff_outcome(config: DiffConfig) -> AuditOutcome:
         return _error_report(sanitize_exception(exc), mode="diff", profile=profile)
 
     budget = InputBudget(limits=config.limits)
-    src_items, sp_err, sp_rsn = _parse_all_inputs(src_root, src_accepted, config.limits, budget)
+    src_items, sp_err, sp_rsn = _parse_all_inputs(
+        src_root, src_accepted, config.limits, budget, bound_resources=True
+    )
     out_items, op_err, op_rsn = _parse_all_inputs(out_root, out_accepted, config.limits, budget)
 
     return _execute_diff_core(

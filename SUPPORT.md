@@ -20,11 +20,10 @@ Support is scoped to:
 ## Supported Python Matrix
 
 - `requires-python = ">=3.11"` sets the minimum runtime floor.
-- The intended tested and supported matrix is **Python 3.11, 3.12, and 3.13**
-  on Windows, Linux, and macOS (untested `3.14+` compatibility is not claimed).
-- Local v0.1.0 pre-release verification ran on CPython `3.11.15` on Windows;
-  cross-OS and Python `3.12`/`3.13` hosted CI verification is pending live
-  publication.
+- The supported matrix is **Python 3.11, 3.12, and 3.13** on Windows, Linux, and
+  macOS (untested `3.14+` compatibility is not claimed). The
+  [CI workflow](.github/workflows/ci.yml) runs the full suite on every combination;
+  see its latest run for current results.
 
 ## Zero Real PHI Rule
 
@@ -56,7 +55,7 @@ commercial SLA:
   - Critical security defects and value-free reporting bypasses are prioritized.
   - Third-party GitHub Action commit SHAs, container digests, and dev/build
     lockfiles (`requirements-build.lock`, `requirements-dev.lock`,
-    `requirements-dev-pinned.txt`) are reviewed periodically; see
+    `requirements-dev-pinned.txt`, `requirements-release.lock`) are reviewed periodically; see
     [docs/SUPPLY_CHAIN_PINS.md](docs/SUPPLY_CHAIN_PINS.md).
   - Runtime dependencies remain `dependencies = []` (Python stdlib only).
   - Feature requests are evaluated conservatively against the offline-first,

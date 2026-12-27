@@ -1,4 +1,4 @@
-# Hash-pinned development and build dependencies for deid-audit (WP-01).
+# Hash-pinned development and build dependencies for deid-audit.
 # Runtime dependencies in pyproject.toml remain empty (dependencies = []).
 # Generated from official PyPI JSON metadata and verified against downloaded wheels.
 

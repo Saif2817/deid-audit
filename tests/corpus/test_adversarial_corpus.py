@@ -1,4 +1,4 @@
-"""WP-04 independent adversarial synthetic corpus and verification test suite.
+"""Independent adversarial synthetic corpus and verification test suite.
 
 All fixtures under fixtures/synthetic_corpus/ are 100% synthetic. Zero real patient
 data is used anywhere. Tests enforce true security/correctness contracts without

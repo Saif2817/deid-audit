@@ -1,4 +1,4 @@
-"""Unit tests for WP-03 referential integrity and temporal verification."""
+"""Unit tests for referential integrity and temporal verification."""
 
 from __future__ import annotations
 

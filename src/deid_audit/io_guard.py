@@ -304,6 +304,7 @@ def enumerate_inputs(
     *,
     output_path: Path | None = None,
     file_extensions: frozenset[str] = frozenset({".json", ".ndjson"}),
+    alias_prefix: str = "input",
 ) -> tuple[list[AcceptedInput], list[AuditError], list[CoverageReason]]:
     """Enumerate verified regular input files under root with deterministic opaque aliases."""
     validate_lexical_path(str(root))
@@ -401,7 +402,7 @@ def enumerate_inputs(
             break
         accepted.append(
             AcceptedInput(
-                alias=f"input_{idx:03d}",
+                alias=f"{alias_prefix}_{idx:03d}",
                 canonical_path=cand_path,
                 size_bytes=st.st_size,
                 dev=st.st_dev,

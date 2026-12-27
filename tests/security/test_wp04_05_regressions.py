@@ -1,4 +1,4 @@
-"""WP-04 & WP-05 targeted regression tests for audit fixes and hardening."""
+"""Targeted regression tests for audit fixes and hardening."""
 
 from __future__ import annotations
 

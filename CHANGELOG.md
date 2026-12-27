@@ -32,8 +32,8 @@ certify regulatory compliance or guarantee complete anonymization.
   - Declarative TOML policy engine (`policy.py`, stdlib `tomllib`) with built-in
     `hipaa-safe-harbor-tech-subset-r4` (17 pinned 2000 Census ZIP3 prefixes,
     explicit `--reference-year`) and `hl7-dapl-ballot-subset-r4` (Trial-use
-    `1.0.0-ballot`, Maturity Level 2), plus FHIR R4 version guard rejecting R5
-    markers.
+    `1.0.0-ballot`, Maturity Level 2), plus a FHIR R4 version guard rejecting input
+    that declares another FHIR version or contains R5-only elements.
   - Policy-aware referential integrity verifier and explicit-correspondence
     temporal checker (`integrity.py`; `uniform_shift` never infers pairings
     from file/line order).
@@ -56,6 +56,60 @@ certify regulatory compliance or guarantee complete anonymization.
     `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, and `SUPPORT.md` (limited
     best-effort maintenance policy).
 
+- **Date-shift example:** `examples/quickstart/date_shift_profile.toml` and matching
+  synthetic output show how to audit consistently shifted dates without silently
+  disabling `HIPAA-DATE-001`.
+- **Release checks:** `scripts/verify_release.py` verifies the tag, all source versions,
+  and the metadata of the built files. `docs/RELEASING.md` documents retries and partial
+  publication.
+
+### Changed
+- Reports from `diff` now name source files `source_NNN` and the manifest
+  `manifest_NNN`. `input_NNN` always means audited output. Previously the same alias
+  could refer to two different files.
+- `rules_evaluated` (`applicable_rules_evaluated` in JSON) counts only rules that apply
+  to the resource types found in the input, not every rule in the profile.
+- Input with an unrecognized resource type now returns `INCONCLUSIVE`
+  (`UNSUPPORTED_RESOURCE_TYPE`) instead of `PASS`. Use
+  `--allow-unsupported UNSUPPORTED_RESOURCE_TYPE` to accept it explicitly.
+- The action's `package-spec` input accepts only an exact version, or an existing local
+  `deid_audit` wheel. Directories, sdists, URLs, version ranges, and pip options are
+  rejected.
+- The action has a new `sarif-ready` output, so callers can upload SARIF for `FAIL` and
+  `INCONCLUSIVE` but never for `ERROR`.
+
+### Fixed (Privacy, Coverage, and Verdict Accuracy)
+- Names, addresses, and telecom values in `Patient.contact[]` are now checked by the
+  name, geography, ZIP, and contact rules, and are used as canaries in `diff`.
+- Findings on unrecognized resource types no longer report a `Bundle` path. They use
+  `<custom_resource>`. Nine more R4 resource types are recognized. Recognizing a type
+  does not mean every privacy rule covers it.
+- `uniform_shift` no longer skips dropped, added, truncated, or invalid dates when other
+  dates match. They return `INCONCLUSIVE` with `TEMPORAL_PAIR_INCOMPLETE` or
+  `TEMPORAL_VALUE_INVALID`.
+- `text.div` narratives longer than the processing limit return `INCONCLUSIVE`
+  (`OVERSIZED_NARRATIVE`) instead of being cut off silently.
+- Input that declares FHIR DSTU2, STU3, R4B, or R5 is rejected. Input without a version
+  declaration is still audited as R4.
+- `HIPAA-DATE-001` and the temporal checks now cover the same clinical date fields,
+  including `Immunization` and `MedicationRequest`.
+- A run in which no rule applies, or a `diff` whose source contains no identifiers to
+  look for, returns `INCONCLUSIVE` instead of `PASS`.
+- `diff` applies `max_resources` to the source side and limits matching work with the
+  new `max_canary_match_units`. Matching is also considerably faster on large inputs.
+- The release workflow keeps checksums out of `dist/`, where PyPI would have rejected
+  them, and publishes only after the full CI matrix and all artifact checks succeed.
+- The action runs Python in isolated mode, so files in the audited checkout cannot
+  replace `pip` or standard library modules.
+- `HIPAA-PAT-001` now cites the relevant 45 CFR 164.514(b)(2)(i) identifier classes and
+  is labeled as a heuristic. Its patterns are unchanged.
+
+### Known Limitations
+- `allowlisted_url_prefixes` is available in the Python API but not as a CLI option.
+- Two names in one directory that differ only by letter case cause `ERROR`, even when
+  neither file is FHIR data.
+- `diff` keeps both sides in memory. See `docs/BENCHMARKS.md`.
+
 ### Fixed (Audit Defect Resolution)
 - Eliminated custom TOML profile metadata smuggling into JSON, SARIF, Markdown,
   and `explain` outputs by enforcing `is_builtin` provenance checks and static
@@ -75,11 +129,10 @@ certify regulatory compliance or guarantee complete anonymization.
   valid input directory to `INCONCLUSIVE (2)` while keeping rejected input roots
   as `ERROR (3)`.
 - Forwarded `allowlisted_url_prefixes` into `HIPAA-PAT-001`.
-- Hardened `action.yml` custom `package-spec` handling: local `.whl` installs
-  use `--no-index --no-deps`; local directories, sdists, or pinned remote specs
-  install hash-pinned `requirements-build.lock` (`flit-core==4.2.0`) and use
-  `--no-build-isolation --no-deps` so pip never silently resolves an unpinned
-  isolated build backend.
+- Hardened `action.yml` installs: local `.whl` files use `--no-index --no-deps`, and
+  the action checkout is built with the hash-pinned `requirements-build.lock`
+  (`flit-core==4.2.0`) and `--no-build-isolation --no-deps`, so pip never silently
+  resolves an unpinned isolated build backend.
 - Implemented true streaming NDJSON `check` processing with a compact
   `StreamingRefIndex` (reducing 100 MB NDJSON Peak Traced Heap from `320.76 MiB`
   to `0.73 MiB` for `ref_policy="off"` and `330.90 MiB` to `39.85 MiB` for

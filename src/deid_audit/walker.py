@@ -33,36 +33,66 @@ ALLOWED_ATTACHMENT_MIMES: frozenset[str] = frozenset(
 
 ALLOWLISTED_EXTENSION_URLS: frozenset[str] = frozenset()
 
+# FHIR R4 resource types with a real structural root path. Recognition only means the
+# type name may appear in a report path; it does not imply dedicated privacy rules.
 KNOWN_FHIR_R4_RESOURCE_TYPES: frozenset[str] = frozenset(
     {
         "Account",
         "AllergyIntolerance",
+        "Appointment",
+        "Binary",
         "Bundle",
         "CapabilityStatement",
         "CarePlan",
+        "CareTeam",
+        "Claim",
+        "Communication",
         "Composition",
         "Condition",
         "Coverage",
         "DiagnosticReport",
         "DocumentReference",
         "Encounter",
+        "ExplanationOfBenefit",
         "Goal",
         "Immunization",
         "Location",
+        "Media",
         "Medication",
         "MedicationRequest",
         "MedicationStatement",
         "Observation",
         "Organization",
         "Patient",
+        "Person",
         "Practitioner",
         "PractitionerRole",
         "Procedure",
+        "QuestionnaireResponse",
         "RelatedPerson",
         "ServiceRequest",
         "Specimen",
     }
 )
+
+# Clinical date elements shared by HIPAA-DATE-001 and the temporal checks, so the two
+# engines cannot drift apart. meta.lastUpdated is intentionally excluded.
+CLINICAL_DATE_FIELDS: dict[str, tuple[str, ...]] = {
+    "Patient": ("birthDate", "deceasedDateTime", "deceasedDate"),
+    "Encounter": ("period",),
+    "Observation": ("effectiveDateTime", "effectiveInstant", "effectivePeriod", "issued"),
+    "Condition": (
+        "onsetDateTime",
+        "onsetPeriod",
+        "abatementDateTime",
+        "abatementPeriod",
+        "recordedDate",
+    ),
+    "Procedure": ("performedDateTime", "performedPeriod"),
+    "DiagnosticReport": ("effectiveDateTime", "effectivePeriod", "issued"),
+    "Immunization": ("occurrenceDateTime",),
+    "MedicationRequest": ("authoredOn",),
+}
 
 KNOWN_FHIR_R4_ELEMENTS: frozenset[str] = frozenset(
     {
@@ -310,18 +340,28 @@ class WalkResult:
     errors: tuple[AuditError, ...]
 
 
+def resource_root_path(resource_type: object) -> StructuralPath:
+    """Return the structural root for a resource, masking unrecognized type names."""
+    if isinstance(resource_type, str) and resource_type in KNOWN_FHIR_R4_RESOURCE_TYPES:
+        return StructuralPath((ElementSegment(resource_type),))
+    return StructuralPath((PlaceholderSegment(PlaceholderToken.CUSTOM_RESOURCE),))
+
+
 class _SafeXHTMLParser(HTMLParser):
     def __init__(self, max_length: int) -> None:
         super().__init__(convert_charrefs=True)
         self._max_length = max_length
         self._chunks: list[str] = []
         self._length = 0
+        self.truncated = False
 
     def _append(self, text: str) -> None:
-        if not text or self._length >= self._max_length:
-            return
         remaining = self._max_length - self._length
         piece = text[:remaining]
+        if text[remaining:].strip():
+            self.truncated = True
+        if not piece:
+            return
         self._chunks.append(piece)
         self._length += len(piece)
 
@@ -340,8 +380,8 @@ class _SafeXHTMLParser(HTMLParser):
         return "".join(self._chunks).strip()
 
 
-def strip_xhtml_text(raw_html: str, max_length: int) -> str:
-    """Strip tags and unescape entities using stdlib html.parser.HTMLParser only."""
+def extract_xhtml_text(raw_html: str, max_length: int) -> tuple[str, bool]:
+    """Strip tags via stdlib HTMLParser and report whether any content was left out."""
     if not isinstance(raw_html, str):
         raise TypeError("raw_html must be a str")
     if isinstance(max_length, bool) or not isinstance(max_length, int) or max_length <= 0:
@@ -351,7 +391,12 @@ def strip_xhtml_text(raw_html: str, max_length: int) -> str:
     parser = _SafeXHTMLParser(max_length=max_length)
     parser.feed(bounded_input)
     parser.close()
-    return parser.get_text()
+    return parser.get_text(), parser.truncated or len(raw_html) > len(bounded_input)
+
+
+def strip_xhtml_text(raw_html: str, max_length: int) -> str:
+    """Return bounded narrative text; use extract_xhtml_text to detect truncation."""
+    return extract_xhtml_text(raw_html, max_length)[0]
 
 
 def decode_attachment_base64(
@@ -446,16 +491,10 @@ def walk_fhir_resource(
     resources_in_call = 0
 
     if isinstance(obj, dict):
-        raw_rt = obj.get("resourceType")
-        if isinstance(raw_rt, str) and raw_rt in KNOWN_FHIR_R4_RESOURCE_TYPES:
-            root_rt = raw_rt
-            root_path = StructuralPath((ElementSegment(raw_rt),))
-        else:
-            root_rt = PlaceholderToken.CUSTOM_RESOURCE.value
-            root_path = StructuralPath((PlaceholderSegment(PlaceholderToken.CUSTOM_RESOURCE),))
+        root_path = resource_root_path(obj.get("resourceType"))
     else:
-        root_rt = PlaceholderToken.CUSTOM_RESOURCE.value
-        root_path = StructuralPath((PlaceholderSegment(PlaceholderToken.CUSTOM_RESOURCE),))
+        root_path = resource_root_path(None)
+    root_rt = root_path.render()
 
     # Stack tuple: (value, path, resource_type, depth, per_resource_node_counter_box, parent_key)
     root_counter = [0]
@@ -612,7 +651,9 @@ def walk_fhir_resource(
 
                 # Safe XHTML narrative extraction for text.div
                 if key == "div" and parent_key == "text" and isinstance(val, str):
-                    extracted = strip_xhtml_text(val, max_length=limits.max_b64_bytes)
+                    extracted, truncated = extract_xhtml_text(val, limits.max_b64_bytes)
+                    if truncated:
+                        reasons.append(CoverageReason.OVERSIZED_NARRATIVE)
                     nodes.append(
                         WalkedNode(
                             path=child_path,
@@ -654,6 +695,7 @@ def walk_fhir_resource(
 __all__ = [
     "ALLOWED_ATTACHMENT_MIMES",
     "ALLOWLISTED_EXTENSION_URLS",
+    "CLINICAL_DATE_FIELDS",
     "KNOWN_FHIR_R4_ELEMENTS",
     "KNOWN_FHIR_R4_RESOURCE_TYPES",
     "ElementSegment",
@@ -665,6 +707,8 @@ __all__ = [
     "WalkResult",
     "WalkedNode",
     "decode_attachment_base64",
+    "extract_xhtml_text",
+    "resource_root_path",
     "strip_xhtml_text",
     "walk_fhir_resource",
 ]

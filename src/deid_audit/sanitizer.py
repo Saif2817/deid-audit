@@ -27,7 +27,9 @@ ASSURANCE_DISCLAIMER = (
 )
 
 NONE_FILE_ALIAS = "<none>"
-FILE_ALIAS_PATTERN = re.compile(r"^input_[0-9]{3,}$")
+# Closed alias vocabulary: audited files are input_NNN; in diff mode the untransformed
+# source and the correspondence manifest get their own prefixes so they never collide.
+FILE_ALIAS_PATTERN = re.compile(r"^(?:input|source|manifest)_[0-9]{3,}$")
 
 
 class ErrorCode(StrEnum):
@@ -62,6 +64,7 @@ class ErrorCode(StrEnum):
     ERR_IO_READ = "ERR_IO_READ"
     ERR_INTERNAL = "ERR_INTERNAL"
     ERR_CANARY_LIMIT = "ERR_CANARY_LIMIT"
+    ERR_CANARY_MATCH_LIMIT = "ERR_CANARY_MATCH_LIMIT"
     ERR_REF_INDEX_LIMIT = "ERR_REF_INDEX_LIMIT"
     ERR_INVALID_PROFILE = "ERR_INVALID_PROFILE"
     ERR_UNSUPPORTED_FHIR_VERSION = "ERR_UNSUPPORTED_FHIR_VERSION"
@@ -184,6 +187,7 @@ _ERROR_TEMPLATES: dict[ErrorCode, str] = {
     ErrorCode.ERR_IO_READ: "Read operation failed on input descriptor.",
     ErrorCode.ERR_INTERNAL: "Unexpected internal execution error.",
     ErrorCode.ERR_CANARY_LIMIT: "Extracted synthetic canary token count exceeded run limit.",
+    ErrorCode.ERR_CANARY_MATCH_LIMIT: "Synthetic canary matching work exceeded run limit.",
     ErrorCode.ERR_REF_INDEX_LIMIT: "Referential integrity index exceeded configured limit.",
     ErrorCode.ERR_INVALID_PROFILE: "Declarative TOML policy profile failed validation.",
     ErrorCode.ERR_UNSUPPORTED_FHIR_VERSION: (
@@ -289,12 +293,12 @@ def _check_positive_int(name: str, value: object) -> None:
 
 
 def validate_file_alias(alias: str) -> str:
-    """Validate opaque file alias format (`^input_[0-9]{3,}$` or `<none>`)."""
+    """Validate opaque alias (`input_NNN`, `source_NNN`, `manifest_NNN`, or `<none>`)."""
     if type(alias) is not str:
         raise TypeError("file_alias must be a strict str")
     if alias == NONE_FILE_ALIAS or FILE_ALIAS_PATTERN.fullmatch(alias):
         return alias
-    raise ValueError("file_alias must match ^input_[0-9]{3,}$ or <none>")
+    raise ValueError("file_alias must match ^(input|source|manifest)_[0-9]{3,}$ or <none>")
 
 
 @dataclass(frozen=True, slots=True)

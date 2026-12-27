@@ -15,6 +15,7 @@ Declarative policy profiles use stdlib `tomllib`.
 | --- | --- | --- |
 | `requirements-build.lock` | Universal pure-Python `flit-core==4.2.0` wheel with PyPI SHA-256 hash (Linux/Windows/macOS, Python 3.11–3.13) | `pip install --require-hashes --no-deps --no-cache-dir --disable-pip-version-check -r requirements-build.lock` |
 | `requirements-dev.lock` | Full 14-package dev/build lock with official PyPI SHA-256 wheel hashes (`win_amd64` / CPython 3.11) | `pip install --require-hashes --no-deps --no-cache-dir --disable-pip-version-check -r requirements-dev.lock` |
+| `requirements-release.lock` | Universal pure-Python `packaging==26.4` wheel with the same PyPI SHA-256 hash as `requirements-dev.lock`; validates artifact metadata in the release workflow | `pip install --require-hashes --no-deps --no-cache-dir --disable-pip-version-check -r requirements-release.lock` |
 | `requirements-dev-pinned.txt` | Exact `==` version pins mirroring `requirements-dev.lock` for non-`win_amd64/cp311` CI matrix cells (optional hardening: expand `requirements-dev.lock` with multi-platform wheel hashes for cross-OS `--require-hashes` installs) | `pip install --no-cache-dir --disable-pip-version-check -r requirements-dev-pinned.txt` |
 
 All development and build dependencies below are pinned to exact versions and

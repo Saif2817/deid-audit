@@ -43,6 +43,24 @@ Run from the repository root (or adjust the path to `examples/quickstart/`):
    deid-audit diff --source examples/quickstart/paired_source.json --output examples/quickstart/paired_output_leaked.json --manifest examples/quickstart/paired_manifest.json --correspondence-mode manifest --temporal-policy uniform_shift --shift-bounds=-50:50 --reference-year 2025 --format json
    ```
 
+6. **Consistent +14-day shift under the date-shift profile -> `PASS` (exit `0`)**
+
+   ```text
+   deid-audit diff --source examples/quickstart/paired_source.json --output examples/quickstart/paired_output_shifted.json --manifest examples/quickstart/paired_manifest.json --correspondence-mode manifest --profile examples/quickstart/date_shift_profile.toml --temporal-policy uniform_shift --shift-bounds=-50:50 --reference-year 2025 --format json
+   ```
+
+   [date_shift_profile.toml](date_shift_profile.toml) deliberately omits
+   `HIPAA-DATE-001`, so the report lists two entries under `explicit_exclusions`:
+   `DATE_PRECISION_RULE_EXCLUDED`, and `OUT_OF_SCOPE_RESOURCE_TYPE` because
+   `Encounter` and `Observation` have no other type-specific rule.
+
+7. **The same shifted output under the HIPAA profile -> `FAIL` (exit `1`)**
+
+   Drop `--profile examples/quickstart/date_shift_profile.toml` from the previous
+   command. The shift is still consistent, but `HIPAA-DATE-001` rejects every date
+   more precise than a year. This is intended: a consistent shift does not satisfy
+   the Safe Harbor date-removal criterion.
+
 All outputs are value-free: synthetic names (`Jordan Example`, `Taylor Example`),
 SSNs (`666-77-8888`), EHR hostnames (`synthetic-ehr.example.invalid`), and raw
 JSON fragments are never echoed into reports.

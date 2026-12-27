@@ -180,7 +180,6 @@ class _TokenKind(StrEnum):
     POSTAL_CODE = "POSTAL_CODE"
     DATE = "DATE"
     RAW_URN = "RAW_URN"
-    DIGIT_SEQUENCE = "DIGIT_SEQUENCE"
     RESOURCE_ID = "RESOURCE_ID"
 
 
@@ -271,19 +270,63 @@ class CanaryStore:
 
     max_tokens: int
     token_count: int = 0
+    max_match_units: int = ResourceLimits().max_canary_match_units
+    match_units: int = 0
     _high_spec_phrases: dict[tuple[str, ...], _TokenKind] = field(default_factory=dict)
     _high_spec_by_len: dict[int, set[tuple[str, ...]]] = field(default_factory=dict)
     _high_spec_single: dict[str, _TokenKind] = field(default_factory=dict)
     _partial_names: set[str] = field(default_factory=set)
-    _cities: set[str] = field(default_factory=set)
-    _date_phrases: set[tuple[str, ...]] = field(default_factory=set)
-    _digit_sequences: dict[str, _TokenKind] = field(default_factory=dict)
+    # Phrases and digit strings are indexed by length so matching one output node costs
+    # one set lookup per window and distinct length, not one comparison per canary.
+    _cities_by_len: dict[int, set[tuple[str, ...]]] = field(default_factory=dict)
+    _dates_by_len: dict[int, set[tuple[str, ...]]] = field(default_factory=dict)
+    _digits_by_len: dict[int, set[str]] = field(default_factory=dict)
     _raw_urns: set[str] = field(default_factory=set)
     _resource_ids: set[str] = field(default_factory=set)
 
     def __repr__(self) -> str:
         # Value-free repr to prevent accidental token leakage in tracebacks/debuggers.
         return f"CanaryStore(token_count={self.token_count}, max_tokens={self.max_tokens})"
+
+    def _charge_work(self, units: int, file_alias: str) -> None:
+        self.match_units += units
+        if self.match_units > self.max_match_units:
+            raise AuditException(
+                AuditError(ErrorCode.ERR_CANARY_MATCH_LIMIT, file_alias=file_alias)
+            )
+
+    def has_phrase(
+        self,
+        words: tuple[str, ...],
+        by_len: dict[int, set[tuple[str, ...]]],
+        file_alias: str,
+    ) -> bool:
+        """Return True when any indexed phrase appears as consecutive words.
+
+        Work is charged as one unit per indexed length, plus one per window and one per
+        32 elements in each window.
+        """
+        self._charge_work(len(by_len), file_alias)
+        for length, phrases in by_len.items():
+            windows = len(words) - length + 1
+            if windows <= 0:
+                continue
+            self._charge_work(windows * (1 + length // 32), file_alias)
+            if any(words[i : i + length] in phrases for i in range(windows)):
+                return True
+        return False
+
+    def has_digits(self, digits: str, file_alias: str) -> bool:
+        """Return True when any indexed digit canary appears inside a digit string."""
+        self._charge_work(len(self._digits_by_len), file_alias)
+        for length, sequences in self._digits_by_len.items():
+            windows = len(digits) - length + 1
+            if windows <= 0:
+                continue
+            self._charge_work(windows * (1 + length // 32), file_alias)
+            if any(digits[i : i + length] in sequences for i in range(windows)):
+                return True
+        return False
 
     def _charge(self, file_alias: str) -> None:
         if self.token_count + 1 > self.max_tokens:
@@ -327,30 +370,29 @@ class CanaryStore:
                 self._charge(file_alias)
                 self._partial_names.add(w)
         elif kind == _TokenKind.CITY:
-            if len(norm) >= _MIN_PARTIAL_NAME_LEN and norm not in self._cities:
+            bucket = self._cities_by_len.setdefault(len(words), set())
+            if len(norm) >= _MIN_PARTIAL_NAME_LEN and words not in bucket:
                 self._charge(file_alias)
-                self._cities.add(norm)
+                bucket.add(words)
         elif kind == _TokenKind.DATE:
-            if words not in self._date_phrases:
+            bucket = self._dates_by_len.setdefault(len(words), set())
+            if words not in bucket:
                 self._charge(file_alias)
-                self._date_phrases.add(words)
+                bucket.add(words)
         elif kind == _TokenKind.RESOURCE_ID:
             w = raw.strip().casefold()
             if len(w) >= 4 and w not in self._resource_ids:
                 self._charge(file_alias)
                 self._resource_ids.add(w)
 
-    def add_digits(
-        self,
-        raw: str,
-        kind: _TokenKind,
-        *,
-        file_alias: str = NONE_FILE_ALIAS,
-    ) -> None:
+    def add_digits(self, raw: str, *, file_alias: str = NONE_FILE_ALIAS) -> None:
         digits = _digits_only(raw)
-        if len(digits) >= _MIN_HIGH_SPEC_DIGITS and digits not in self._digit_sequences:
+        if len(digits) < _MIN_HIGH_SPEC_DIGITS:
+            return
+        bucket = self._digits_by_len.setdefault(len(digits), set())
+        if digits not in bucket:
             self._charge(file_alias)
-            self._digit_sequences[digits] = kind
+            bucket.add(digits)
 
     def add_raw_urn(self, raw: str, *, file_alias: str = NONE_FILE_ALIAS) -> None:
         cleaned = raw.strip().casefold()
@@ -416,7 +458,7 @@ def _extract_from_address(
         for line in lines:
             if isinstance(line, str) and line.strip():
                 store.add_phrase(line, _TokenKind.ADDRESS_LINE, file_alias=file_alias)
-                store.add_digits(line, _TokenKind.DIGIT_SEQUENCE, file_alias=file_alias)
+                store.add_digits(line, file_alias=file_alias)
     city = addr_obj.get("city")
     if isinstance(city, str) and city.strip():
         store.add_phrase(city, _TokenKind.CITY, file_alias=file_alias)
@@ -426,10 +468,38 @@ def _extract_from_address(
         if len(digits) >= 5:
             store.add_phrase(postal, _TokenKind.POSTAL_CODE, file_alias=file_alias)
         if len(digits) >= _MIN_HIGH_SPEC_DIGITS:
-            store.add_digits(postal, _TokenKind.DIGIT_SEQUENCE, file_alias=file_alias)
+            store.add_digits(postal, file_alias=file_alias)
     text = addr_obj.get("text")
     if isinstance(text, str) and text.strip():
         store.add_phrase(text, _TokenKind.ADDRESS_LINE, file_alias=file_alias)
+
+
+def _extract_from_contact_points(telecom: object, store: CanaryStore, *, file_alias: str) -> None:
+    for cp in telecom if isinstance(telecom, list) else [telecom]:
+        val = cp.get("value") if isinstance(cp, dict) else None
+        if isinstance(val, str) and val.strip():
+            store.add_phrase(val, _TokenKind.CONTACT, file_alias=file_alias)
+            store.add_digits(val, file_alias=file_alias)
+
+
+def _extract_from_identifiers(identifiers: object, store: CanaryStore, *, file_alias: str) -> None:
+    for ident in identifiers if isinstance(identifiers, list) else [identifiers]:
+        val = ident.get("value") if isinstance(ident, dict) else None
+        if isinstance(val, str) and val.strip():
+            if any(ch.isdigit() for ch in val) or len(_normalize_text(val)) >= 6:
+                store.add_phrase(val, _TokenKind.IDENTIFIER, file_alias=file_alias)
+            store.add_digits(val, file_alias=file_alias)
+
+
+def _extract_from_person(person: dict[str, object], store: CanaryStore, *, file_alias: str) -> None:
+    """Harvest name, telecom, and address from an identity resource or Patient.contact."""
+    names = person.get("name")
+    for name_obj in names if isinstance(names, list) else [names]:
+        _extract_from_human_name(name_obj, store, file_alias=file_alias)
+    _extract_from_contact_points(person.get("telecom"), store, file_alias=file_alias)
+    addresses = person.get("address")
+    for addr in addresses if isinstance(addresses, list) else [addresses]:
+        _extract_from_address(addr, store, file_alias=file_alias)
 
 
 def _extract_dates_recursive(
@@ -479,7 +549,10 @@ def extract_canaries(
     file_alias: str = NONE_FILE_ALIAS,
 ) -> CanaryStore:
     """Extract volatile normalized synthetic canary tokens from source FHIR R4 resources."""
-    store = CanaryStore(max_tokens=limits.max_canary_tokens)
+    store = CanaryStore(
+        max_tokens=limits.max_canary_tokens,
+        max_match_units=limits.max_canary_match_units,
+    )
     stack: list[object] = list(resources)
 
     while stack:
@@ -515,42 +588,25 @@ def extract_canaries(
             rid = obj.get("id")
             if isinstance(rid, str) and rid.strip():
                 store.add_phrase(rid, _TokenKind.RESOURCE_ID, file_alias=file_alias)
-                store.add_digits(rid, _TokenKind.DIGIT_SEQUENCE, file_alias=file_alias)
+                store.add_digits(rid, file_alias=file_alias)
 
-            names = obj.get("name")
-            if isinstance(names, list):
-                for name_obj in names:
-                    _extract_from_human_name(name_obj, store, file_alias=file_alias)
-
-            telecom = obj.get("telecom")
-            if isinstance(telecom, list):
-                for cp in telecom:
-                    if isinstance(cp, dict):
-                        val = cp.get("value")
-                        if isinstance(val, str) and val.strip():
-                            store.add_phrase(val, _TokenKind.CONTACT, file_alias=file_alias)
-                            store.add_digits(val, _TokenKind.DIGIT_SEQUENCE, file_alias=file_alias)
-
-            addresses = obj.get("address")
-            if isinstance(addresses, list):
-                for addr in addresses:
-                    _extract_from_address(addr, store, file_alias=file_alias)
+            _extract_from_person(obj, store, file_alias=file_alias)
+            if rt == "Patient":
+                contacts = obj.get("contact")
+                for contact in contacts if isinstance(contacts, list) else [contacts]:
+                    if isinstance(contact, dict):
+                        _extract_from_person(contact, store, file_alias=file_alias)
+                        _extract_from_identifiers(
+                            contact.get("identifier"), store, file_alias=file_alias
+                        )
 
         if rt in _DIRECT_ID_RESOURCE_TYPES:
-            identifiers = obj.get("identifier")
-            if isinstance(identifiers, list):
-                for ident in identifiers:
-                    if isinstance(ident, dict):
-                        val = ident.get("value")
-                        if isinstance(val, str) and val.strip():
-                            if any(ch.isdigit() for ch in val) or len(_normalize_text(val)) >= 6:
-                                store.add_phrase(val, _TokenKind.IDENTIFIER, file_alias=file_alias)
-                            store.add_digits(val, _TokenKind.DIGIT_SEQUENCE, file_alias=file_alias)
+            _extract_from_identifiers(obj.get("identifier"), store, file_alias=file_alias)
 
             sub_id = obj.get("subscriberId")
             if isinstance(sub_id, str) and sub_id.strip():
                 store.add_phrase(sub_id, _TokenKind.IDENTIFIER, file_alias=file_alias)
-                store.add_digits(sub_id, _TokenKind.DIGIT_SEQUENCE, file_alias=file_alias)
+                store.add_digits(sub_id, file_alias=file_alias)
 
         _extract_dates_recursive(obj, store, file_alias=file_alias)
 
@@ -585,6 +641,7 @@ def _match_node_variant(
     store: CanaryStore,
     *,
     check_urn_survival: bool,
+    file_alias: str,
 ) -> tuple[RuleId, FindingClass, ConfidenceTier, Severity, bool, FindingCategory] | None:
     """Return finding descriptor tuple for a single candidate text variant, or None."""
     if not raw.strip():
@@ -611,12 +668,13 @@ def _match_node_variant(
             )
 
     # 2. High-specificity digit sequences (SSN, phone, numeric MRN) — ANY locus incl. Coding.display
-    if store._digit_sequences:
+    if store._digits_by_len:
         for grp in _DIGIT_GROUP_RE.finditer(raw):
             digits = _digits_only(grp.group(0))
             if len(digits) < _MIN_HIGH_SPEC_DIGITS:
                 continue
-            if digits in store._digit_sequences:
+            # Match the whole group or any canary embedded in a longer digit run.
+            if store.has_digits(digits, file_alias):
                 return (
                     RuleId.CANARY_EXACT_001,
                     FindingClass.CONFIRMED_SYNTHETIC_CANARY,
@@ -625,41 +683,24 @@ def _match_node_variant(
                     False,
                     _category_for_node(node),
                 )
-            # Check exact sub-slice matches for known canary digit lengths
-            for seq in store._digit_sequences:
-                if len(seq) <= len(digits) and seq in digits:
-                    return (
-                        RuleId.CANARY_EXACT_001,
-                        FindingClass.CONFIRMED_SYNTHETIC_CANARY,
-                        ConfidenceTier.HIGH,
-                        Severity.HIGH,
-                        False,
-                        _category_for_node(node),
-                    )
 
     # Normalize text once into word tokens for boundary-safe matching.
     norm = _normalize_text(raw)
     if not norm:
         return None
     words = tuple(norm.split(" "))
-    word_count = len(words)
 
     # 3. High-specificity multi-word phrases (full names, reversed names, street lines)
     #    Matched in ANY locus including Coding.display!
-    for phrase_len, phrases in store._high_spec_by_len.items():
-        if phrase_len > word_count:
-            continue
-        for i in range(word_count - phrase_len + 1):
-            window = words[i : i + phrase_len]
-            if window in phrases:
-                return (
-                    RuleId.CANARY_EXACT_001,
-                    FindingClass.CONFIRMED_SYNTHETIC_CANARY,
-                    ConfidenceTier.HIGH,
-                    Severity.HIGH,
-                    False,
-                    _category_for_node(node),
-                )
+    if store.has_phrase(words, store._high_spec_by_len, file_alias):
+        return (
+            RuleId.CANARY_EXACT_001,
+            FindingClass.CONFIRMED_SYNTHETIC_CANARY,
+            ConfidenceTier.HIGH,
+            Severity.HIGH,
+            False,
+            _category_for_node(node),
+        )
 
     # 4. High-specificity single tokens (identifiers, emails, postal codes)
     for w in words:
@@ -692,24 +733,22 @@ def _match_node_variant(
 
     # 6. Date variant survival (check phrase windows for MM/DD/YYYY -> "mm dd yyyy")
     #    Avoid matching pure YYYY-MM-DD in Coding.system/code.
-    if store._date_phrases and last_elem != "lastUpdated" and not in_terminology:
-        for d_phrase in store._date_phrases:
-            d_len = len(d_phrase)
-            if d_len > word_count:
-                continue
-            for i in range(word_count - d_len + 1):
-                if words[i : i + d_len] == d_phrase:
-                    blocking = in_ref_display or in_free_text or in_identity
-                    return (
-                        RuleId.CANARY_PARTIAL_001,
-                        FindingClass.CONTEXT_DEPENDENT_IDENTIFIER,
-                        ConfidenceTier.MEDIUM,
-                        Severity.MEDIUM,
-                        not blocking,
-                        FindingCategory.TEMPORAL,
-                    )
+    if (
+        last_elem != "lastUpdated"
+        and not in_terminology
+        and store.has_phrase(words, store._dates_by_len, file_alias)
+    ):
+        blocking = in_ref_display or in_free_text or in_identity
+        return (
+            RuleId.CANARY_PARTIAL_001,
+            FindingClass.CONTEXT_DEPENDENT_IDENTIFIER,
+            ConfidenceTier.MEDIUM,
+            Severity.MEDIUM,
+            not blocking,
+            FindingCategory.TEMPORAL,
+        )
 
-    # 7. Single partial name tokens — strict false-positive control (Amendment H)
+    # 7. Single partial name tokens — strict false-positive control
     for w in words:
         if w not in store._partial_names:
             continue
@@ -757,31 +796,24 @@ def _match_node_variant(
             )
 
     # 8. Isolated city names — never false-FAIL in clinical terminology or general notes.
-    if store._cities and not in_terminology:
-        for city_norm in store._cities:
-            city_words = tuple(city_norm.split(" "))
-            c_len = len(city_words)
-            if c_len > word_count:
-                continue
-            for i in range(word_count - c_len + 1):
-                if words[i : i + c_len] == city_words:
-                    if last_elem == "city" and in_identity:
-                        return (
-                            RuleId.CANARY_PARTIAL_001,
-                            FindingClass.CONTEXT_DEPENDENT_IDENTIFIER,
-                            ConfidenceTier.MEDIUM,
-                            Severity.MEDIUM,
-                            False,
-                            FindingCategory.GEOGRAPHIC,
-                        )
-                    return (
-                        RuleId.CANARY_AMBIGUOUS_001,
-                        FindingClass.AMBIGUOUS_PATTERN,
-                        ConfidenceTier.LOW,
-                        Severity.LOW,
-                        True,
-                        FindingCategory.GEOGRAPHIC,
-                    )
+    if not in_terminology and store.has_phrase(words, store._cities_by_len, file_alias):
+        if last_elem == "city" and in_identity:
+            return (
+                RuleId.CANARY_PARTIAL_001,
+                FindingClass.CONTEXT_DEPENDENT_IDENTIFIER,
+                ConfidenceTier.MEDIUM,
+                Severity.MEDIUM,
+                False,
+                FindingCategory.GEOGRAPHIC,
+            )
+        return (
+            RuleId.CANARY_AMBIGUOUS_001,
+            FindingClass.AMBIGUOUS_PATTERN,
+            ConfidenceTier.LOW,
+            Severity.LOW,
+            True,
+            FindingCategory.GEOGRAPHIC,
+        )
 
     return None
 
@@ -811,6 +843,7 @@ def _match_node(
     store: CanaryStore,
     *,
     check_urn_survival: bool,
+    file_alias: str,
 ) -> tuple[RuleId, FindingClass, ConfidenceTier, Severity, bool, FindingCategory] | None:
     """Match a WalkedNode across its raw value and bounded percent-decoded variants."""
     if not isinstance(node.value, str):
@@ -821,7 +854,11 @@ def _match_node(
     best: tuple[RuleId, FindingClass, ConfidenceTier, Severity, bool, FindingCategory] | None = None
     for variant in _percent_decode_variants(raw, max_passes=2):
         match = _match_node_variant(
-            variant, node, store, check_urn_survival=check_urn_survival
+            variant,
+            node,
+            store,
+            check_urn_survival=check_urn_survival,
+            file_alias=file_alias,
         )
         if match is None:
             continue
@@ -851,7 +888,9 @@ def scan_nodes_for_canaries(
     order: list[tuple[str, str]] = []
 
     for node in nodes:
-        match = _match_node(node, store, check_urn_survival=check_urn_survival)
+        match = _match_node(
+            node, store, check_urn_survival=check_urn_survival, file_alias=file_alias
+        )
         if match is None:
             continue
         rule_id, f_class, confidence, severity, advisory, category = match

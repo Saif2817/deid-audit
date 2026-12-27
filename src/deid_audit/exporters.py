@@ -104,7 +104,7 @@ def export_json(
     *,
     metadata: ExportMetadata | None = None,
 ) -> str:
-    """Export canonical value-free JSON conforming to the WP-03 report contract."""
+    """Export canonical value-free JSON conforming to the report contract."""
     if type(report) is not AuditReport:
         raise TypeError("report must be an AuditReport")
     effective_limits = limits if limits is not None else ResourceLimits()

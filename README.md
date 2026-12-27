@@ -7,13 +7,13 @@ boundaries.
 
 - **Runtime:** Python `>=3.11`, **zero runtime dependencies**
   (`dependencies = []`; Python standard library only under `src/deid_audit/`).
-- **Tested / Supported Matrix:** Intended for **Python 3.11, 3.12, and 3.13**
-  on Windows, Linux, and macOS (untested `3.14+` compatibility is not claimed).
-  Local `v0.1.0` verification ran on CPython `3.11.15` (Windows); cross-OS
-  hosted CI verification is pending public repository creation and live CI.
+- **Supported Matrix:** Python 3.11, 3.12, and 3.13 on Windows, Linux, and macOS.
+  The [CI workflow](.github/workflows/ci.yml) runs the full suite on all nine
+  combinations; see its latest run for current results. Compatibility with `3.14+`
+  is not claimed.
 - **Supported FHIR Version:** HL7® FHIR® R4 (`4.0.1`).
-- **Status:** `v0.1.0` Release Candidate (local pre-publication baseline;
-  target repository URL `https://github.com/Saif2817/deid-audit` — not yet live).
+- **Status:** Pre-1.0. See [CHANGELOG.md](CHANGELOG.md) for what each version
+  contains, and the repository's Releases page for what has been published.
 
 ## Problem Solved & Why Independent Verification Matters
 
@@ -67,10 +67,10 @@ python -m pip install --require-hashes --no-deps --no-cache-dir -r requirements-
 python -m pip install --no-build-isolation --no-deps --no-cache-dir .
 ```
 
-*(Note: Once published to PyPI, `python -m pip install --no-deps deid-audit` will
-be supported. Downloading wheels or `requirements-build.lock` from PyPI is
-installation/build-time network access, distinct from `deid-audit`'s offline
-runtime.)*
+*(Installing by name, `python -m pip install --no-deps deid-audit`, works only for
+versions that have been published to PyPI. Downloading wheels or
+`requirements-build.lock` from PyPI is installation/build-time network access,
+distinct from `deid-audit`'s offline runtime.)*
 
 ## Quick Start (100% Synthetic)
 
@@ -148,7 +148,54 @@ deid-audit diff \
   --format json
 ```
 
-Inspect built-in profiles and 8-field rule provenance:
+`check` streams NDJSON and keeps only compact reference metadata. `diff` holds both
+sides in memory, so its memory use grows with input size. See
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) before running `diff` on large datasets.
+
+### Auditing date-shifted output
+
+`HIPAA-DATE-001` and `--temporal-policy uniform_shift` check different things:
+
+- `HIPAA-DATE-001` rejects every clinical date more precise than a year, as Safe
+  Harbor requires. A shifted full date always fails it.
+- `uniform_shift` verifies that all of a patient's dates moved by the same number of
+  days. It does not judge whether shifted dates are acceptable.
+
+To audit a date-shifting pipeline, use a custom profile that leaves out
+`HIPAA-DATE-001`. The example profile is the built-in HIPAA profile without that one
+rule:
+
+```text
+# Consistent shift, date-shift profile -> PASS (exit 0)
+deid-audit diff \
+  --source examples/quickstart/paired_source.json \
+  --output examples/quickstart/paired_output_shifted.json \
+  --manifest examples/quickstart/paired_manifest.json \
+  --correspondence-mode manifest \
+  --profile examples/quickstart/date_shift_profile.toml \
+  --temporal-policy uniform_shift \
+  --shift-bounds=-50:50 \
+  --reference-year 2025 \
+  --format json
+```
+
+The rule is never disabled silently. Every such report lists
+`DATE_PRECISION_RULE_EXCLUDED` in `explicit_exclusions` and sets
+`scope_intentionally_limited`. Without `--profile`, the same command returns `FAIL`
+because the HIPAA profile rejects the shifted dates.
+
+Under `uniform_shift`, dates that cannot be compared are never skipped silently:
+
+| Situation | Result |
+| --- | --- |
+| Date dropped, added, or reduced in precision; dated `contained` resource | `INCONCLUSIVE` (`TEMPORAL_PAIR_INCOMPLETE`) |
+| Impossible date, time, or UTC offset | `INCONCLUSIVE` (`TEMPORAL_VALUE_INVALID`) |
+| Dated record missing from the manifest | `INCONCLUSIVE` (`UNTRUSTED_RECORD_CORRESPONDENCE`) |
+| Birth date removed or reduced to a year for a patient over 89 | Allowed, reported as `AGE_OVER_89_TOP_CODED` |
+
+A confirmed violation in the same run still takes precedence and returns `FAIL`.
+
+### Inspecting profiles and rules
 
 ```text
 deid-audit explain --list-profiles
@@ -160,7 +207,8 @@ deid-audit version
 ## Example Sanitised Output
 
 Actual output from `deid-audit demo --format md` (exit `1`; synthetic names,
-SSNs, and hostnames are never echoed):
+SSNs, and hostnames are never echoed). `TEMPORAL_PAIR_INCOMPLETE` appears because the
+demo output reduces a birth date to a year, so that date cannot confirm the shift:
 
 ```markdown
 # deid-audit Report
@@ -174,8 +222,9 @@ SSNs, and hostnames are never echoed):
 - **Blocking Findings:** 9
 - **Advisory Findings:** 0
 - **Execution Errors:** 0
-- **Incomplete Coverage:** False
+- **Incomplete Coverage:** True
 - **Scope Intentionally Limited:** False
+- **Unhandled Reasons:** `TEMPORAL_PAIR_INCOMPLETE`
 
 ## Findings
 
@@ -208,23 +257,44 @@ Actual JSON output from `clean_bundle.json` (exit `0`):
 | --- | --- | --- |
 | `PASS` | `0` | No violations were detected within the supported checks and supplied policy scope (and zero execution errors or coverage gaps). Does **not** prove complete de-identification, absence of PHI, negligible re-identification risk, or regulatory compliance. |
 | `FAIL` | `1` | One or more blocking policy violations, referential/temporal failures, or surviving synthetic canaries detected (no execution errors). |
-| `INCONCLUSIVE` | `2` | Vacuous run, unsupported attachment MIME, skipped internal link/junction, missing `--reference-year`, untrusted correspondence, or unverifiable external reference (never treated as `PASS`). |
+| `INCONCLUSIVE` | `2` | Vacuous run (no resources, no applicable rules, or a `diff` source without identifiers to look for), unsupported resource type or attachment MIME, oversized narrative, skipped internal link/junction, missing `--reference-year`, incomplete temporal pairs, untrusted correspondence, or unverifiable external reference (never treated as `PASS`). |
 | `ERROR` | `3` | Execution error such as malformed JSON/UTF-8, duplicate JSON keys, deep nesting, resource/node limit exceeded, rejected input root, invalid CLI argument, or unsafe/overlapping `--out` path. |
 
 Precedence is strictly `ERROR (3) > FAIL (1) > INCONCLUSIVE (2) > PASS (0)`.
 
 ## Supported Formats & Explicit Limitations
 
-- **Supported FHIR Version:** HL7® FHIR® R4 (`4.0.1`). R5 markers are rejected
-  with `ERR_UNSUPPORTED_FHIR_VERSION`.
+- **Supported FHIR Version:** HL7® FHIR® R4 (`4.0.1`). Input that declares another
+  version (DSTU2, STU3, R4B, R5, or later) or contains R5-only elements is rejected
+  with `ERR_UNSUPPORTED_FHIR_VERSION`. Input without a version declaration is
+  audited as R4.
 - **Supported Input Formats:** Bounded whole-document JSON (`read(max_json_bytes + 1)`)
   and true line-by-line NDJSON (`iter_bounded_ndjson_lines`).
   See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for local synthetic memory
-  measurements (flat `~0.73 MiB` peak traced heap on 108 MiB / 100k NDJSON with
+  measurements (under `1 MiB` peak traced heap on 108 MiB / 100k NDJSON with
   `--ref-policy off`).
+- **Rule Coverage by Resource Type:**
+  - `applicable_rules_evaluated` counts only rules that apply to the resource types
+    found in the input.
+  - Unrecognized resource types get only the generic pattern and structure checks. They
+    appear as `<custom_resource>` and return `INCONCLUSIVE`
+    (`UNSUPPORTED_RESOURCE_TYPE`). If that is acceptable for your data, pass
+    `--allow-unsupported UNSUPPORTED_RESOURCE_TYPE` to record it as an explicit
+    exclusion instead.
+  - A recognized type is not necessarily a fully covered type. For example, `Claim` and
+    `Appointment` have no type-specific privacy rules. Reports that include such types
+    list `OUT_OF_SCOPE_RESOURCE_TYPE` in `explicit_exclusions`.
 - **Unsupported Content & Explicit Limitations:**
   - Binary/image/PDF/encrypted attachments (e.g., `application/pdf`, `image/png`)
     are never decoded and record `INCONCLUSIVE` (`UNSUPPORTED_ATTACHMENT_MIME`).
+  - `text.div` narratives longer than the processing limit return `INCONCLUSIVE`
+    (`OVERSIZED_NARRATIVE`), because the remainder is not inspected.
+  - Allowlisting extra URL prefixes for `HIPAA-PAT-001` and reference checks is
+    available only in the Python API (`allowlisted_url_prefixes`), not as a CLI option.
+    Without it, such URLs are reported as findings.
+  - If two names in one input directory differ only by letter case, the run returns
+    `ERROR` (`ERR_CASE_COLLISION`), even when neither file is FHIR data. Keep
+    unrelated files out of audited directories.
   - No general-purpose NLP/NER for unstructured clinical free text.
   - No statistical re-identification risk scoring (k-anonymity, l-diversity,
     Expert Determination).
@@ -238,7 +308,18 @@ Precedence is strictly `ERROR (3) > FAIL (1) > INCONCLUSIVE (2) > PASS (0)`.
 - **Value-free reporting invariant:** Raw input values, snippets, filenames,
   host paths, resource IDs, custom JSON keys (masked as `<custom_key>`),
   unallowlisted extension URLs, FHIRPath predicates, and identifier hashes are
-  never emitted into JSON, SARIF, Markdown, logs, or exceptions.
+  never emitted into JSON, SARIF, Markdown, logs, or exceptions. The only exception is
+  the opt-in `--emit-paths relative` setting described below.
+- **File aliases:** Reports name files by opaque alias: `input_NNN` for audited output,
+  and in `diff` mode `source_NNN` for source files and `manifest_NNN` for the manifest.
+  Numbering follows sorted path order and is stable for the same set of files.
+- **`--emit-paths relative` discloses file names.** This opt-in setting replaces
+  `input_NNN` with paths relative to the audited directory. Do not use it if file or
+  folder names could contain patient identifiers. Source files and manifests keep
+  their opaque aliases even then.
+- **`--out` and macOS:** Report paths that pass through a symbolic link are rejected. On
+  macOS `/tmp` and `/var` are links, so write to `/private/tmp/...` or
+  `/private/var/...`, or to a directory in your workspace.
 - **Offline runtime vs. installation/build time:** Core execution uses Python
   3.11+ standard library only (`dependencies = []`) and writes zero temporary
   files to disk. Installing `deid-audit` or build/dev packages from PyPI is
@@ -256,11 +337,8 @@ Precedence is strictly `ERROR (3) > FAIL (1) > INCONCLUSIVE (2) > PASS (0)`.
 > non-identifiable fixtures only**. Never pass real patient data or PHI into
 > hosted CI runners, workflow artifacts, or Code Scanning uploads.
 
-> **Pre-release Action Reference Note:** The remote repository
-> `https://github.com/Saif2817/deid-audit` is pending public release. Inside a
-> repository checkout, invoke the local composite action with `uses: ./`. The
-> external SHA-pinned example below is a placeholder to be finalized once the
-> `v0.1.0` public release tag and commit SHA exist.
+Inside a checkout of this repository, call the action with `uses: ./`. From another
+repository, pin it to the full commit SHA of a published release.
 
 ```yaml
 jobs:
@@ -271,8 +349,9 @@ jobs:
       security-events: write  # Optional: only if uploading SARIF to Code Scanning
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Run deid-audit from repository checkout (local action)
-        uses: ./
+      - name: Run deid-audit
+        id: deid-audit
+        uses: ./  # Elsewhere: Saif2817/deid-audit@<full-commit-sha-of-a-release>
         with:
           mode: check
           output-path: examples/quickstart/clean_bundle.json
@@ -280,24 +359,33 @@ jobs:
           reference-year: "2025"
           format: sarif
           report-path: deid-audit-report.sarif
-      # Pending external pin (after v0.1.0 public release tag is published):
-      # - name: Run deid-audit (external pinned release)
-      #   uses: Saif2817/deid-audit@<v0.1.0-release-commit-sha>  # Finalised upon v0.1.0 public release tag
-      #   with:
-      #     mode: check
-      #     output-path: examples/quickstart/clean_bundle.json
-      #     profile: hipaa-safe-harbor-tech-subset-r4
-      #     reference-year: "2025"
-      #     format: sarif
-      #     report-path: deid-audit-report.sarif
+      - name: Upload value-free SARIF
+        if: ${{ !cancelled() && steps.deid-audit.outputs.sarif-ready == 'true' }}
+        uses: github/codeql-action/upload-sarif@<full-commit-sha>
+        with:
+          sarif_file: ${{ steps.deid-audit.outputs.report-path }}
 ```
 
-`deid-audit` emits value-free **OASIS SARIF 2.1.0** (`region.snippet` omitted,
-zero network fetches, opaque `input_NNN` artifact URIs, deterministic
-fingerprints). **Live GitHub Code Scanning SARIF ingestion is pending live
-repository verification.** See
-[docs/SUPPLY_CHAIN_PINS.md](docs/SUPPLY_CHAIN_PINS.md) for all verified Action
-commit SHAs and container image digest pins.
+**Uploading SARIF from a failing gate.** `FAIL` and `INCONCLUSIVE` make the action step
+fail, so an upload step without a condition would be skipped exactly when its results
+matter. The condition above handles this:
+
+- `sarif-ready` is `true` only if the audit finished (`PASS`, `FAIL`, or
+  `INCONCLUSIVE`) and wrote a valid `deid-audit` SARIF file.
+- After an `ERROR` it is `false`. Uploading the empty result set of a crashed run could
+  close alerts that are still open.
+- The job still fails, because the audit step's result is unchanged. Do not add
+  `continue-on-error` to the audit step; that would turn a failed audit green.
+
+**Choosing the installed version.** By default the action installs its own checkout.
+`package-spec` accepts only an exact version (`0.1.0`), resolved as a wheel from PyPI, or
+the path of an existing local `deid_audit-X.Y.Z-py3-none-any.whl`. pip options, URLs,
+directories, other packages, and version ranges are rejected before pip runs.
+
+Reports use **OASIS SARIF 2.1.0** (`region.snippet` omitted, zero network fetches, opaque
+`input_NNN` artifact URIs, deterministic fingerprints). See
+[docs/SUPPLY_CHAIN_PINS.md](docs/SUPPLY_CHAIN_PINS.md) for the pinned Action commit SHAs
+and container image digests used in this repository.
 
 ## Documentation, Contributing, Security & License
 
@@ -307,6 +395,7 @@ commit SHAs and container image digest pins.
 - **Standards matrix:** [docs/STANDARDS_MATRIX.md](docs/STANDARDS_MATRIX.md)
 - **Supply-chain pins:** [docs/SUPPLY_CHAIN_PINS.md](docs/SUPPLY_CHAIN_PINS.md)
 - **Dependencies:** [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md)
+- **Release process:** [docs/RELEASING.md](docs/RELEASING.md)
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 - **Support & maintenance policy:** [SUPPORT.md](SUPPORT.md)
 - **Vulnerability reporting:** [SECURITY.md](SECURITY.md)

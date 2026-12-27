@@ -73,6 +73,41 @@ committed to Git).
    `19.27s` (`ref_policy="off"`, `5.62 MiB/s`) and `21.04s` (`ref_policy="strict_internal"`,
    `5.15 MiB/s`).
 
+## `check` vs. `diff` Scaling
+
+`check` streams NDJSON. `diff` needs the source identifiers and record pairs, so it keeps
+the parsed resources of both sides in memory. Measured with
+`python scripts/run_benchmarks.py --tiers diff` on the release candidate source (median
+of 3 runs, same hardware; dataset size is per side):
+
+| Tier | Dataset per side | Resources per side | Median Wall-Clock (s) | Peak Traced Heap (MiB) | OS Peak RSS (MiB) | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| Paired NDJSON, `diff` | `2.51 MiB` | 2,500 | `1.34` (`1.74, 1.31, 1.34`) | `16.86` | `44.62` | `PASS` |
+| Paired NDJSON, `diff` | `10.06 MiB` | 10,000 | `7.39` (`9.22, 7.39, 6.79`) | `65.40` | `97.28` | `PASS` |
+
+- **Memory grows with input.** Four times the data used about four times the heap, or
+  roughly `6.5 MiB` of traced heap per MiB of input on one side. `check` on the same
+  `10.06 MiB` output needed `4.62 MiB`.
+- **Work is bounded.** `ResourceLimits` caps bytes, resources (on both sides), nodes,
+  canary tokens, and matching work (`max_canary_match_units`, default `200,000,000`). A
+  run that reaches a cap returns `ERROR`; it never returns a partial `PASS`.
+- **Matching is indexed by identifier length.** On a `3.3 MiB` synthetic NDJSON pair,
+  this reduced `diff` from `12.74 s` to `1.93 s` compared with the previous linear scan.
+- **For large datasets**, split paired data into batches that keep each patient's records
+  together. Streaming `diff` is not implemented.
+
+## Release Candidate Re-Measurement of `check`
+
+The main table above is the original measurement and is kept as a dated baseline. The
+release candidate was measured again on the same hardware:
+
+- **Memory is essentially unchanged.** Peak traced heap on the `108.32 MiB` dataset was
+  `0.93 MiB` (`off`) and `40.21 MiB` (`strict_internal`).
+- **Speed is unchanged within noise.** The machine was busier during this session, so
+  absolute times were longer than in the table. To separate the two effects, the old and
+  new source were run alternately, three times each, on the `108.32 MiB` dataset with
+  `strict_internal`. Both averaged `24.5 s` of CPU time.
+
 ## Explicit Honesty Disclaimer
 
 These numbers were measured strictly on local 100% synthetic FHIR R4 fixtures on

@@ -1,0 +1,6 @@
+# Hash-pinned metadata validator used by scripts/verify_release.py before publication.
+# Same version and hash as requirements-dev.lock (py3-none-any wheel).
+# Runtime dependencies in pyproject.toml remain empty (dependencies = []).
+
+packaging==26.4 \
+    --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2

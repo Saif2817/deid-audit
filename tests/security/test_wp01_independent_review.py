@@ -1,4 +1,4 @@
-"""Independent WP-01 adversarial security and edge-case tests (Session 2)."""
+"""Independent adversarial security and edge-case tests for the core engine."""
 
 from __future__ import annotations
 

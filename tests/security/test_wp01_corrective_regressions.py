@@ -1,4 +1,4 @@
-"""Targeted regression tests for WP-01 Session 2 corrective fixes."""
+"""Targeted regression tests for core parser, path, and reporting fixes."""
 
 from __future__ import annotations
 

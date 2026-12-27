@@ -1,4 +1,4 @@
-"""Unit tests for WP-02 differential canary engine and declarative TOML policy engine."""
+"""Unit tests for the differential canary engine and declarative TOML policy engine."""
 
 from __future__ import annotations
 

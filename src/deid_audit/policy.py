@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import re
 import tomllib
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 
@@ -17,7 +17,6 @@ from deid_audit.sanitizer import (
     NONE_FILE_ALIAS,
     AuditError,
     AuditException,
-    ElementSegment,
     ErrorCode,
     Finding,
     FindingCategory,
@@ -27,7 +26,13 @@ from deid_audit.sanitizer import (
     StructuralPath,
 )
 from deid_audit.verdict import ConfidenceTier, CoverageReason, FindingClass
-from deid_audit.walker import KNOWN_FHIR_R4_ELEMENTS, KNOWN_FHIR_R4_RESOURCE_TYPES, WalkedNode
+from deid_audit.walker import (
+    CLINICAL_DATE_FIELDS,
+    KNOWN_FHIR_R4_ELEMENTS,
+    KNOWN_FHIR_R4_RESOURCE_TYPES,
+    WalkedNode,
+    resource_root_path,
+)
 
 SUPPORTED_FHIR_VERSION = "4.0.1"
 SUPPORTED_PROFILE_SCHEMA_VERSION = "1.0"
@@ -157,18 +162,16 @@ _RULE_ID_MAP: dict[str, RuleId] = {r.value: r for r in RuleId}
 _CATEGORY_MAP: dict[str, FindingCategory] = {c.value: c for c in FindingCategory}
 _SEVERITY_MAP: dict[str, Severity] = {s.value: s for s in Severity}
 
-# FHIR R5 markers checked before/during R4 rule evaluation.
+# Elements that exist only in FHIR R5, checked before R4 rule evaluation.
 _R5_MARKER_KEYS: frozenset[str] = frozenset({"actualPeriod", "codeableReference"})
-_R5_PROFILE_SUBSTR = "hl7.org/fhir/5.0"
-
-_COVERED_CLINICAL_DATE_PATHS: dict[str, tuple[str, ...]] = {
-    "Patient": ("birthDate", "deceasedDateTime", "deceasedDate"),
-    "Encounter": ("period",),
-    "Observation": ("effectiveDateTime", "effectiveInstant", "effectivePeriod"),
-    "Condition": ("onsetDateTime", "onsetPeriod", "abatementDateTime", "recordedDate"),
-    "Procedure": ("performedDateTime", "performedPeriod"),
-    "DiagnosticReport": ("effectiveDateTime", "effectivePeriod", "issued"),
-}
+_R4_VERSION_RE = re.compile(r"^4\.0(?:\.\d+)?$")
+# Explicit FHIR version declared by a core canonical URL (casefolded input), either as a
+# path segment (hl7.org/fhir/5.0/..., hl7.org/fhir/STU3/...) or a |version suffix.
+# Implementation-guide canonicals carry their own versions and are not matched.
+_CORE_URL_VERSION_RE = re.compile(
+    r"hl7\.org/fhir/(\d+\.\d+[^/|]*|dstu\d?|stu3|r4b|r5|r6)(?=[/|]|$)"
+)
+_CORE_CANONICAL_SUFFIX_RE = re.compile(r"hl7\.org/fhir/structuredefinition/[^/|]+\|(.+)$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -492,26 +495,41 @@ def load_profile(name_or_path: str, limits: ResourceLimits | None = None) -> Pol
     return parse_profile_toml(text)
 
 
+def _is_unsupported_version(declared: object) -> bool:
+    """Return True for a non-empty declared FHIR version outside the 4.0.x family."""
+    return (
+        isinstance(declared, str)
+        and declared.strip() != ""
+        and _R4_VERSION_RE.fullmatch(declared.strip()) is None
+    )
+
+
+def _profile_declares_unsupported_version(canonical: str) -> bool:
+    folded = canonical.strip().casefold()
+    match = _CORE_URL_VERSION_RE.search(folded) or _CORE_CANONICAL_SUFFIX_RE.search(folded)
+    return match is not None and _is_unsupported_version(match.group(1))
+
+
 def detect_unsupported_fhir_version(obj: object) -> bool:
-    """Detect FHIR R5-exclusive markers incompatible with R4-only profiles."""
+    """Detect explicitly declared non-R4 FHIR versions and R5-only elements.
+
+    Resources without any version declaration are not rejected.
+    """
     stack: list[object] = [obj]
     while stack:
         current = stack.pop()
         if not isinstance(current, dict):
             continue
 
-        rt = current.get("resourceType")
-        if rt == "CapabilityStatement":
-            fv = current.get("fhirVersion")
-            if isinstance(fv, str) and fv.strip().startswith("5."):
-                return True
+        if "resourceType" in current and _is_unsupported_version(current.get("fhirVersion")):
+            return True
 
         meta = current.get("meta")
         if isinstance(meta, dict):
             profiles = meta.get("profile")
             if isinstance(profiles, list):
                 for p in profiles:
-                    if isinstance(p, str) and _R5_PROFILE_SUBSTR in p.casefold():
+                    if isinstance(p, str) and _profile_declares_unsupported_version(p):
                         return True
 
         for key in _R5_MARKER_KEYS:
@@ -538,6 +556,16 @@ def _is_non_empty_value(val: object) -> bool:
     return True
 
 
+def _iter_elements(value: object, path: StructuralPath) -> Iterator[tuple[object, StructuralPath]]:
+    """Yield populated elements, tolerating a bare value where FHIR expects an array."""
+    if isinstance(value, list):
+        for idx, item in enumerate(value):
+            if _is_non_empty_value(item):
+                yield (item, path.child_index(idx))
+    elif _is_non_empty_value(value):
+        yield (value, path)
+
+
 def _is_allowlisted_coding_url(url: str, extra_prefixes: tuple[str, ...] = ()) -> bool:
     low = url.strip().casefold()
     if any(low.startswith(prefix) for prefix in ALLOWLISTED_CODING_SYSTEM_PREFIXES):
@@ -551,10 +579,121 @@ def _child_path(base: StructuralPath, key: str) -> StructuralPath:
     return base.child_placeholder(PlaceholderToken.CUSTOM_KEY)
 
 
-def _resource_root_path(rt: str) -> StructuralPath:
-    if rt in KNOWN_FHIR_R4_RESOURCE_TYPES:
-        return StructuralPath((ElementSegment(rt),))
-    return StructuralPath((ElementSegment("Bundle"),))
+# Rules the engine applies to every resource regardless of type.
+_GENERIC_RULE_IDS: frozenset[RuleId] = frozenset(
+    {
+        RuleId.HIPAA_PAT_001,
+        RuleId.FHIR_REF_001,
+        RuleId.FHIR_TEXT_001,
+        RuleId.FHIR_EXT_001,
+        RuleId.DAPL_CONTAINED_001,
+    }
+)
+# Rules the engine applies only to resource types listed in scope_resource_types.
+_TYPE_SCOPED_RULE_IDS: frozenset[RuleId] = frozenset(
+    {
+        RuleId.HIPAA_NAME_001,
+        RuleId.HIPAA_GEO_001,
+        RuleId.HIPAA_ZIP_001,
+        RuleId.HIPAA_CONTACT_001,
+        RuleId.HIPAA_ID_001,
+        RuleId.HIPAA_MEDIA_001,
+    }
+)
+# Every built-in RuleId with a policy-engine implementation.
+_ENGINE_RULE_IDS: frozenset[RuleId] = (
+    _GENERIC_RULE_IDS
+    | _TYPE_SCOPED_RULE_IDS
+    | {RuleId.HIPAA_DATE_001, RuleId.HIPAA_AGE89_001, RuleId.FHIR_FULLURL_001}
+)
+
+
+def _date_rule_applies(rule: PolicyRule, resource_type: str) -> bool:
+    return resource_type in CLINICAL_DATE_FIELDS and (
+        resource_type in rule.scope.resource_types or "*" in rule.scope.resource_types
+    )
+
+
+@dataclass(slots=True)
+class RuleCoverage:
+    """Records which profile rules actually ran, unioned across evaluated resources."""
+
+    evaluated_rules: set[int] = field(default_factory=set)
+    saw_type_without_dedicated_rules: bool = False
+
+
+class _RulePlan:
+    """Decides which rules of a profile the engine evaluates for a resource type.
+
+    Rules are identified by position because custom rules share one RuleId. A repeated
+    built-in RuleId is counted once: the engine only evaluates its first definition.
+    """
+
+    def __init__(self, profile: PolicyProfile, reference_year: int | None) -> None:
+        self._has_reference_year = reference_year is not None
+        self._rules: list[tuple[int, PolicyRule]] = []
+        seen: set[RuleId] = set()
+        for index, rule in enumerate(profile.rules):
+            if rule.rule_id == RuleId.CUSTOM_POLICY_RULE:
+                if rule.disallowed_element:
+                    self._rules.append((index, rule))
+            elif rule.rule_id not in seen:
+                seen.add(rule.rule_id)
+                self._rules.append((index, rule))
+        self._has_dedicated_rules = any(self._is_dedicated(rule) for _i, rule in self._rules)
+        self._cache: dict[str, tuple[frozenset[int], bool]] = {}
+
+    @staticmethod
+    def _is_dedicated(rule: PolicyRule) -> bool:
+        return rule.rule_id not in _GENERIC_RULE_IDS and "*" not in rule.scope.resource_types
+
+    def _applies(self, rule: PolicyRule, resource_type: str) -> bool:
+        rid = rule.rule_id
+        if rid in _GENERIC_RULE_IDS:
+            return True
+        if rid in _TYPE_SCOPED_RULE_IDS:
+            return resource_type in rule.scope.resource_types
+        if rid == RuleId.HIPAA_DATE_001:
+            return _date_rule_applies(rule, resource_type)
+        if rid == RuleId.HIPAA_AGE89_001:
+            return resource_type == "Patient" and self._has_reference_year
+        if rid == RuleId.FHIR_FULLURL_001:
+            return resource_type == "Bundle"
+        if rid == RuleId.CUSTOM_POLICY_RULE:
+            return bool({"*", resource_type} & set(rule.scope.resource_types))
+        # Any other RuleId has no policy-engine implementation.
+        return False
+
+    def record(self, resource_type: str, coverage: RuleCoverage) -> None:
+        """Record the rules evaluated for one recognized or unrecognized resource."""
+        known = resource_type if resource_type in KNOWN_FHIR_R4_RESOURCE_TYPES else ""
+        cached = self._cache.get(known)
+        if cached is None:
+            applied = [(i, rule) for i, rule in self._rules if self._applies(rule, known)]
+            lacks_dedicated = (
+                self._has_dedicated_rules
+                and known not in ("", "Bundle")
+                and not any(self._is_dedicated(rule) for _i, rule in applied)
+            )
+            cached = (frozenset(i for i, _rule in applied), lacks_dedicated)
+            self._cache[known] = cached
+        coverage.evaluated_rules |= cached[0]
+        coverage.saw_type_without_dedicated_rules |= cached[1]
+
+
+def date_precision_scope_is_limited(profile: PolicyProfile) -> bool:
+    """Return True when HIPAA-DATE-001 is absent or skips some clinical date types."""
+    rule = next((r for r in profile.rules if r.rule_id == RuleId.HIPAA_DATE_001), None)
+    return rule is None or not all(_date_rule_applies(rule, rt) for rt in CLINICAL_DATE_FIELDS)
+
+
+def profile_has_executable_rules(profile: PolicyProfile) -> bool:
+    """Return False when no rule in the profile can ever be evaluated by the engine."""
+    return any(
+        rule.rule_id in _ENGINE_RULE_IDS
+        or (rule.rule_id == RuleId.CUSTOM_POLICY_RULE and bool(rule.disallowed_element))
+        for rule in profile.rules
+    )
 
 
 def _check_date_precision(
@@ -614,10 +753,13 @@ def evaluate_policy_resource(
     reference_year: int | None = None,
     allowlisted_url_prefixes: tuple[str, ...] = (),
     walked_nodes: Iterable[WalkedNode] | None = None,
+    coverage: RuleCoverage | None = None,
 ) -> tuple[list[Finding], list[CoverageReason], list[AuditError], int]:
     """Evaluate a declarative PolicyProfile against a parsed FHIR R4 resource or Bundle.
 
-    Returns (findings, coverage_reasons, errors, rules_evaluated_count).
+    Returns (findings, coverage_reasons, errors, rules_evaluated_count), where the count
+    covers only rules applicable to the resource types found in obj. Pass coverage to
+    accumulate the evaluated rules across several calls.
     """
     if reference_year is not None and (type(reference_year) is not int or reference_year < 1900):
         raise AuditException(AuditError(ErrorCode.ERR_INVALID_CONFIG, file_alias=file_alias))
@@ -634,7 +776,8 @@ def evaluate_policy_resource(
     reasons: list[CoverageReason] = []
     errors: list[AuditError] = []
     seen_findings: set[tuple[RuleId, str, str]] = set()
-    rules_evaluated = len(profile.rules)
+    rule_plan = _RulePlan(profile, reference_year)
+    local_coverage = RuleCoverage()
     norm_allow_prefixes = tuple(p.strip().casefold() for p in allowlisted_url_prefixes if p.strip())
 
     def _emit(
@@ -689,10 +832,55 @@ def evaluate_policy_resource(
     # Track whether HIPAA-AGE89-001 saw a birthDate without reference_year.
     missing_ref_year_noted = False
 
+    def _check_addresses(value: object, path: StructuralPath, rt: str) -> None:
+        geo = rule_geo if rule_geo and rt in rule_geo.scope.resource_types else None
+        zip_rule = rule_zip if rule_zip and rt in rule_zip.scope.resource_types else None
+        fallback = geo if geo is not None else zip_rule
+        if fallback is None:
+            return
+        for addr, addr_path in _iter_elements(value, path):
+            if not isinstance(addr, dict):
+                _emit(fallback, addr_path)
+                continue
+            if geo is not None:
+                for field_name in ("line", "city", "district", "text"):
+                    if _is_non_empty_value(addr.get(field_name)):
+                        _emit(geo, addr_path.child_element(field_name))
+            postal = addr.get("postalCode")
+            if zip_rule is not None and _is_non_empty_value(postal):
+                p = postal.strip() if isinstance(postal, str) else ""
+                if not _ZIP3_RE.fullmatch(p) or p in zip_rule.restricted_zip3:
+                    _emit(zip_rule, addr_path.child_element("postalCode"))
+
+    def _check_values(rule: PolicyRule, value: object, path: StructuralPath) -> None:
+        """Flag each ContactPoint or Identifier whose value is populated or malformed."""
+        for item, item_path in _iter_elements(value, path):
+            if not isinstance(item, dict):
+                _emit(rule, item_path)
+            elif _is_non_empty_value(item.get("value")):
+                _emit(rule, item_path.child_element("value"))
+
+    def _check_person_fields(res: dict[str, object], base_path: StructuralPath, rt: str) -> None:
+        """Check name, address, telecom, and identifier on a resource or Patient.contact."""
+        if (
+            rule_name is not None
+            and rt in rule_name.scope.resource_types
+            and _is_non_empty_value(res.get("name"))
+        ):
+            _emit(rule_name, base_path.child_element("name"))
+        _check_addresses(res.get("address"), base_path.child_element("address"), rt)
+        if rule_contact is not None and rt in rule_contact.scope.resource_types:
+            _check_values(rule_contact, res.get("telecom"), base_path.child_element("telecom"))
+        if rule_id_r is not None and rt in rule_id_r.scope.resource_types:
+            _check_values(rule_id_r, res.get("identifier"), base_path.child_element("identifier"))
+
     def _inspect_resource(res: dict[str, object], base_path: StructuralPath) -> None:
         nonlocal missing_ref_year_noted
         raw_rt = res.get("resourceType")
         rt = raw_rt if isinstance(raw_rt, str) else ""
+        rule_plan.record(rt, local_coverage)
+        if rt not in KNOWN_FHIR_R4_RESOURCE_TYPES:
+            reasons.append(CoverageReason.UNSUPPORTED_RESOURCE_TYPE)
 
         # Bundle.entry.fullUrl check
         if rt == "Bundle":
@@ -723,61 +911,28 @@ def evaluate_policy_resource(
                         c_res, base_path.child_element("contained").child_index(idx)
                     )
 
-        # HIPAA-NAME-001
-        if rule_name is not None and rt in rule_name.scope.resource_types:
-            names = res.get("name")
-            if _is_non_empty_value(names):
-                _emit(rule_name, base_path.child_element("name"))
-
-        # HIPAA-GEO-001 & HIPAA-ZIP-001
-        if rt in (
-            (rule_geo.scope.resource_types if rule_geo else ())
-            + (rule_zip.scope.resource_types if rule_zip else ())
+        # HIPAA-NAME-001, HIPAA-GEO-001, HIPAA-ZIP-001, HIPAA-CONTACT-001, HIPAA-ID-001
+        _check_person_fields(res, base_path, rt)
+        if rt == "Patient":
+            # Patient.contact[] holds relatives, employers, and household members.
+            for contact, contact_path in _iter_elements(
+                res.get("contact"), base_path.child_element("contact")
+            ):
+                if isinstance(contact, dict):
+                    _check_person_fields(contact, contact_path, rt)
+                    continue
+                # Malformed contact: its content cannot be classified, so fail closed.
+                for contact_rule in (rule_name, rule_contact, rule_geo, rule_zip, rule_id_r):
+                    if contact_rule is not None and rt in contact_rule.scope.resource_types:
+                        _emit(contact_rule, contact_path)
+                        break
+        if (
+            rule_id_r is not None
+            and rt == "Coverage"
+            and rt in rule_id_r.scope.resource_types
+            and _is_non_empty_value(res.get("subscriberId"))
         ):
-            addresses = res.get("address")
-            if isinstance(addresses, list):
-                for idx, addr in enumerate(addresses):
-                    if not isinstance(addr, dict):
-                        continue
-                    addr_path = base_path.child_element("address").child_index(idx)
-                    if rule_geo is not None and rt in rule_geo.scope.resource_types:
-                        for field_name in ("line", "city", "district", "text"):
-                            if _is_non_empty_value(addr.get(field_name)):
-                                _emit(rule_geo, addr_path.child_element(field_name))
-                    if rule_zip is not None and rt in rule_zip.scope.resource_types:
-                        postal = addr.get("postalCode")
-                        if isinstance(postal, str) and postal.strip():
-                            p = postal.strip()
-                            if not _ZIP3_RE.fullmatch(p) or p in rule_zip.restricted_zip3:
-                                _emit(rule_zip, addr_path.child_element("postalCode"))
-
-        # HIPAA-CONTACT-001
-        if rule_contact is not None and rt in rule_contact.scope.resource_types:
-            telecom = res.get("telecom")
-            if isinstance(telecom, list):
-                for idx, cp in enumerate(telecom):
-                    if isinstance(cp, dict) and _is_non_empty_value(cp.get("value")):
-                        _emit(
-                            rule_contact,
-                            base_path.child_element("telecom")
-                            .child_index(idx)
-                            .child_element("value"),
-                        )
-
-        # HIPAA-ID-001
-        if rule_id_r is not None and rt in rule_id_r.scope.resource_types:
-            identifiers = res.get("identifier")
-            if isinstance(identifiers, list):
-                for idx, ident in enumerate(identifiers):
-                    if isinstance(ident, dict) and _is_non_empty_value(ident.get("value")):
-                        _emit(
-                            rule_id_r,
-                            base_path.child_element("identifier")
-                            .child_index(idx)
-                            .child_element("value"),
-                        )
-            if rt == "Coverage" and _is_non_empty_value(res.get("subscriberId")):
-                _emit(rule_id_r, base_path.child_element("subscriberId"))
+            _emit(rule_id_r, base_path.child_element("subscriberId"))
 
         # HIPAA-MEDIA-001
         if rule_media is not None and rt in rule_media.scope.resource_types:
@@ -791,8 +946,8 @@ def evaluate_policy_resource(
                         _emit(rule_media, photo_path)
 
         # HIPAA-DATE-001 (explicitly excluding meta.lastUpdated)
-        if rule_date is not None and rt in _COVERED_CLINICAL_DATE_PATHS:
-            for elem in _COVERED_CLINICAL_DATE_PATHS[rt]:
+        if rule_date is not None and _date_rule_applies(rule_date, rt):
+            for elem in CLINICAL_DATE_FIELDS[rt]:
                 if elem in res:
                     date_findings = _check_date_precision(
                         res[elem],
@@ -921,9 +1076,7 @@ def evaluate_policy_resource(
                         )
 
     if isinstance(obj, dict):
-        rt = obj.get("resourceType")
-        root_rt = rt if isinstance(rt, str) else ""
-        _inspect_resource(obj, _resource_root_path(root_rt))
+        _inspect_resource(obj, resource_root_path(obj.get("resourceType")))
 
     # Apply HIPAA-PAT-001 to decoded Base64 text/plain attachments and stripped XHTML text.
     if rule_pat is not None and walked_nodes is not None:
@@ -940,7 +1093,12 @@ def evaluate_policy_resource(
                 )
 
     unique_reasons = list(dict.fromkeys(reasons))
-    return findings, unique_reasons, errors, rules_evaluated
+    if coverage is not None:
+        coverage.evaluated_rules |= local_coverage.evaluated_rules
+        coverage.saw_type_without_dedicated_rules |= (
+            local_coverage.saw_type_without_dedicated_rules
+        )
+    return findings, unique_reasons, errors, len(local_coverage.evaluated_rules)
 
 
 def _check_pat_string(
@@ -991,21 +1149,26 @@ def evaluate_policy_resources(
     all_findings: list[Finding] = []
     all_reasons: list[CoverageReason] = []
     all_errors: list[AuditError] = []
-    rules_evaluated = 0
+    coverage = RuleCoverage()
     for res in resources_iter:
-        f, r, e, count = evaluate_policy_resource(
+        f, r, e, _count = evaluate_policy_resource(
             res,
             profile,
             limits,
             file_alias=file_alias,
             reference_year=reference_year,
             allowlisted_url_prefixes=allowlisted_url_prefixes,
+            coverage=coverage,
         )
         all_findings.extend(f)
         all_reasons.extend(r)
         all_errors.extend(e)
-        rules_evaluated = max(rules_evaluated, count)
-    return all_findings, list(dict.fromkeys(all_reasons)), all_errors, rules_evaluated
+    return (
+        all_findings,
+        list(dict.fromkeys(all_reasons)),
+        all_errors,
+        len(coverage.evaluated_rules),
+    )
 
 
 __all__ = [
@@ -1025,11 +1188,14 @@ __all__ = [
     "SUPPORTED_PROFILE_SCHEMA_VERSION",
     "PolicyProfile",
     "PolicyRule",
+    "RuleCoverage",
     "RuleScope",
+    "date_precision_scope_is_limited",
     "detect_unsupported_fhir_version",
     "evaluate_policy_resource",
     "evaluate_policy_resources",
     "load_builtin_profile",
     "load_profile",
     "parse_profile_toml",
+    "profile_has_executable_rules",
 ]

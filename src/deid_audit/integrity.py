@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 import re
 from collections.abc import Iterable, Sequence
@@ -13,7 +14,6 @@ from deid_audit.sanitizer import (
     NONE_FILE_ALIAS,
     AuditError,
     AuditException,
-    ElementSegment,
     ErrorCode,
     Finding,
     FindingCategory,
@@ -23,7 +23,11 @@ from deid_audit.sanitizer import (
     StructuralPath,
 )
 from deid_audit.verdict import ConfidenceTier, CoverageReason, ExplicitExclusion, FindingClass
-from deid_audit.walker import KNOWN_FHIR_R4_ELEMENTS, KNOWN_FHIR_R4_RESOURCE_TYPES
+from deid_audit.walker import (
+    CLINICAL_DATE_FIELDS,
+    KNOWN_FHIR_R4_ELEMENTS,
+    resource_root_path,
+)
 
 RefPolicy = Literal["strict_internal", "allow_policy_stripped", "off"]
 TemporalPolicy = Literal["none", "truncate_year", "uniform_shift", "redact"]
@@ -38,21 +42,27 @@ _URN_REF_RE = re.compile(r"^urn:(?:uuid|oid):[^\s]+$", re.IGNORECASE)
 _ABS_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 _YEAR_ONLY_RE = re.compile(r"^(\d{4})$")
 _SUBYEAR_MONTH_RE = re.compile(r"^(\d{4})-(\d{2})$")
+_SUBYEAR_SHAPE_RE = re.compile(r"^\d{4}-\d{2}")
 _FULL_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _DATETIME_RE = re.compile(
     r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$"
 )
 
-_CLINICAL_DATE_FIELDS: dict[str, tuple[str, ...]] = {
-    "Patient": ("birthDate", "deceasedDateTime", "deceasedDate"),
-    "Encounter": ("period",),
-    "Observation": ("effectiveDateTime", "effectiveInstant", "effectivePeriod", "issued"),
-    "Condition": ("onsetDateTime", "onsetPeriod", "abatementDateTime", "recordedDate"),
-    "Procedure": ("performedDateTime", "performedPeriod"),
-    "DiagnosticReport": ("effectiveDateTime", "effectivePeriod", "issued"),
-    "Immunization": ("occurrenceDateTime",),
-    "MedicationRequest": ("authoredOn",),
-}
+# (resource, structural path, file alias, NDJSON line number)
+_KeyedRecord = tuple[dict[str, object], StructuralPath, str, int | None]
+
+
+@dataclass(frozen=True, slots=True)
+class _PartialDatePair:
+    """Year- or month-precision date pair awaiting the group's established shift."""
+
+    source: dt.date
+    output: dt.date
+    precision: str
+    group_id: str
+    path: StructuralPath
+    file_alias: str
+    line_number: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,12 +103,6 @@ class IntegrityResult:
     errors: tuple[AuditError, ...]
 
 
-def _resource_root_path(rt: str) -> StructuralPath:
-    if rt in KNOWN_FHIR_R4_RESOURCE_TYPES:
-        return StructuralPath((ElementSegment(rt),))
-    return StructuralPath((ElementSegment("Bundle"),))
-
-
 def _child_path(base: StructuralPath, key: str) -> StructuralPath:
     if key in KNOWN_FHIR_R4_ELEMENTS:
         return base.child_element(key)
@@ -128,7 +132,7 @@ def _iter_top_and_bundle_resources(
         res = item.resource
         rt = res.get("resourceType")
         if rt == "Bundle":
-            root = StructuralPath((ElementSegment("Bundle"),))
+            root = resource_root_path(rt)
             entries = res.get("entry")
             if isinstance(entries, list):
                 for idx, entry in enumerate(entries):
@@ -143,7 +147,7 @@ def _iter_top_and_bundle_resources(
                         )
                         yield (child, c_path, item.file_alias, item.line_number, furl_str)
         elif isinstance(rt, str):
-            yield (res, _resource_root_path(rt), item.file_alias, item.line_number, None)
+            yield (res, resource_root_path(rt), item.file_alias, item.line_number, None)
 
 
 class StreamingRefIndex:
@@ -169,7 +173,6 @@ class StreamingRefIndex:
         self._resource_index: set[tuple[str, str]] = set()
         self._full_url_index: set[str] = set()
         self._pending_refs: list[tuple[str, StructuralPath, str, int | None, bool]] = []
-        self._elem_cache: dict[str, ElementSegment] = {}
         self._path_cache: dict[tuple[object, ...], StructuralPath] = {}
         self._duplicate_ids = 0
         self._total_index_entries = 0
@@ -220,13 +223,6 @@ class StreamingRefIndex:
             )
         )
 
-    def _cached_elem(self, name: str) -> ElementSegment:
-        seg = self._elem_cache.get(name)
-        if seg is None:
-            seg = ElementSegment(name)
-            self._elem_cache[name] = seg
-        return seg
-
     def _intern_path(self, path: StructuralPath) -> StructuralPath:
         # Avoid unbounded cache growth while deduplicating common structural paths.
         if len(self._path_cache) < 4096:
@@ -248,7 +244,7 @@ class StreamingRefIndex:
         try:
             rt = resource.get("resourceType")
             if rt == "Bundle":
-                root = StructuralPath((self._cached_elem("Bundle"),))
+                root = resource_root_path(rt)
                 entries = resource.get("entry")
                 if isinstance(entries, list):
                     for idx, entry in enumerate(entries):
@@ -265,8 +261,7 @@ class StreamingRefIndex:
                             )
                             self._observe_single(child, c_path, file_alias, line_number, furl_str)
             elif isinstance(rt, str):
-                root_rt = rt if rt in KNOWN_FHIR_R4_RESOURCE_TYPES else "Bundle"
-                root_path = self._intern_path(StructuralPath((self._cached_elem(root_rt),)))
+                root_path = self._intern_path(resource_root_path(rt))
                 self._observe_single(resource, root_path, file_alias, line_number, None)
         except AuditException as exc:
             self._errors.append(exc.error)
@@ -510,60 +505,131 @@ def parse_correspondence_manifest(
     return CorrespondenceManifest(entries=tuple(entries))
 
 
+def _valid_time_and_offset(match: re.Match[str]) -> bool:
+    """Check hour, minute, second, and UTC offset ranges of a matched dateTime."""
+    hour, minute, second = int(match.group(4)), int(match.group(5)), int(match.group(6) or 0)
+    # FHIR permits :60 for leap seconds.
+    if hour > 23 or minute > 59 or second > 60:
+        return False
+    offset = match.group(7)
+    if offset and offset != "Z":
+        off_h, off_m = int(offset[1:3]), int(offset[4:6])
+        # FHIR limits offsets to 14:00.
+        return off_m <= 59 and (off_h < 14 or (off_h == 14 and off_m == 0))
+    return True
+
+
 def _parse_fhir_calendar_date(raw: str) -> tuple[dt.date | None, str]:
     """Parse FHIR date/dateTime preserving local calendar date without UTC-shift distortion.
 
-    Returns (date_or_none, precision) where precision in {"year", "month", "day", "invalid"}.
+    Returns (first_day_or_none, precision) where precision is one of
+    {"year", "month", "day", "invalid"}. For partial dates the date is the first
+    day of the stated year or month; for "invalid" it is None.
     """
     text = raw.strip()
-    if _YEAR_ONLY_RE.fullmatch(text):
-        return (None, "year")
-    if _SUBYEAR_MONTH_RE.fullmatch(text):
-        return (None, "month")
-    m_date = _FULL_DATE_RE.fullmatch(text)
-    if m_date is not None:
-        try:
-            d = dt.date(int(m_date.group(1)), int(m_date.group(2)), int(m_date.group(3)))
-            return (d, "day")
-        except ValueError:
-            return (None, "invalid")
-    m_dt = _DATETIME_RE.fullmatch(text)
-    if m_dt is not None:
-        try:
-            # Validate timezone offset syntactically when present while keeping local calendar date.
-            tz_str = m_dt.group(7)
-            if tz_str and tz_str != "Z":
-                tz_h = int(tz_str[1:3])
-                tz_m = int(tz_str[4:6])
-                if tz_h > 23 or tz_m > 59:
-                    return (None, "invalid")
-            d = dt.date(int(m_dt.group(1)), int(m_dt.group(2)), int(m_dt.group(3)))
-            return (d, "day")
-        except ValueError:
-            return (None, "invalid")
-    return (None, "invalid")
+    precision = "invalid"
+    parts: tuple[int, int, int] | None = None
+    if (m := _YEAR_ONLY_RE.fullmatch(text)) is not None:
+        parts, precision = (int(m.group(1)), 1, 1), "year"
+    elif (m := _SUBYEAR_MONTH_RE.fullmatch(text)) is not None:
+        parts, precision = (int(m.group(1)), int(m.group(2)), 1), "month"
+    elif (m := _FULL_DATE_RE.fullmatch(text)) is not None or (
+        (m := _DATETIME_RE.fullmatch(text)) is not None and _valid_time_and_offset(m)
+    ):
+        parts, precision = (int(m.group(1)), int(m.group(2)), int(m.group(3))), "day"
+    if parts is None:
+        return (None, "invalid")
+    try:
+        return (dt.date(*parts), precision)
+    except ValueError:
+        return (None, "invalid")
+
+
+def _last_day_ordinal(first: dt.date, precision: str) -> int:
+    """Return the ordinal of the last day covered by a partial date."""
+    if precision == "year":
+        return dt.date(first.year, 12, 31).toordinal()
+    return first.replace(day=calendar.monthrange(first.year, first.month)[1]).toordinal()
+
+
+def _clinical_date_values(
+    res: dict[str, object],
+    base_path: StructuralPath,
+) -> list[tuple[str, StructuralPath, object]]:
+    """Return (field_key, structural_path, raw_value) for every populated clinical date.
+
+    Values of the wrong JSON type are returned as-is so callers can report them.
+    """
+    rt = res.get("resourceType")
+    if not isinstance(rt, str) or rt not in CLINICAL_DATE_FIELDS:
+        return []
+    out: list[tuple[str, StructuralPath, object]] = []
+    for field_name in CLINICAL_DATE_FIELDS[rt]:
+        val = res.get(field_name)
+        path = base_path.child_element(field_name)
+        slots: list[tuple[str, StructuralPath, object]] = [(field_name, path, val)]
+        if isinstance(val, dict):
+            slots = [
+                (f"{field_name}.{pkey}", path.child_element(pkey), val.get(pkey))
+                for pkey in ("start", "end")
+            ]
+        for key, slot_path, raw in slots:
+            value = raw.strip() if isinstance(raw, str) else raw
+            if value is not None and value != "":
+                out.append((key, slot_path, value))
+    return out
 
 
 def _extract_clinical_dates(
     res: dict[str, object],
     base_path: StructuralPath,
 ) -> list[tuple[str, StructuralPath, str]]:
-    """Return list of (field_key, structural_path, raw_date_str) excluding meta.lastUpdated."""
-    rt = res.get("resourceType")
-    if not isinstance(rt, str) or rt not in _CLINICAL_DATE_FIELDS:
-        return []
-    out: list[tuple[str, StructuralPath, str]] = []
-    for field_name in _CLINICAL_DATE_FIELDS[rt]:
-        val = res.get(field_name)
-        fp = base_path.child_element(field_name)
-        if isinstance(val, str) and val.strip():
-            out.append((field_name, fp, val.strip()))
-        elif isinstance(val, dict):
-            for pkey in ("start", "end"):
-                pv = val.get(pkey)
-                if isinstance(pv, str) and pv.strip():
-                    out.append((f"{field_name}.{pkey}", fp.child_element(pkey), pv.strip()))
-    return out
+    """Return string-valued clinical dates only (see _clinical_date_values)."""
+    return [
+        (key, path, raw)
+        for key, path, raw in _clinical_date_values(res, base_path)
+        if isinstance(raw, str)
+    ]
+
+
+def _has_nested_clinical_dates(res: dict[str, object]) -> bool:
+    """Detect clinical dates in contained resources or nested Bundles.
+
+    Those resources have no independent record correspondence, so uniform_shift
+    cannot verify them.
+    """
+    stack: list[dict[str, object]] = [res]
+    while stack:
+        current = stack.pop()
+        contained = current.get("contained")
+        children = list(contained) if isinstance(contained, list) else []
+        if current.get("resourceType") == "Bundle":
+            entries = current.get("entry")
+            if isinstance(entries, list):
+                children.extend(e.get("resource") for e in entries if isinstance(e, dict))
+        for child in children:
+            if isinstance(child, dict):
+                if _clinical_date_values(child, resource_root_path(None)):
+                    return True
+                stack.append(child)
+    return False
+
+
+def _violates_year_truncation(raw_date: str) -> bool:
+    """Return True for any sub-year precision, including malformed sub-year values."""
+    _d, precision = _parse_fhir_calendar_date(raw_date)
+    return precision in ("month", "day") or (
+        precision == "invalid" and _SUBYEAR_SHAPE_RE.match(raw_date) is not None
+    )
+
+
+def _parse_date_value(raw: object) -> tuple[dt.date | None, str]:
+    """Parse a raw clinical date value, classifying absent and wrongly typed values."""
+    if raw is None:
+        return (None, "missing")
+    if not isinstance(raw, str):
+        return (None, "invalid")
+    return _parse_fhir_calendar_date(raw)
 
 
 def _infer_patient_group_identical(res: dict[str, object]) -> str | None:
@@ -602,11 +668,10 @@ def check_temporal_resource_standalone(
         if isinstance(meta, dict) and isinstance(meta.get("lastUpdated"), str):
             saw_meta = True
         for _fk, path, raw_date in _extract_clinical_dates(res, root_path):
-            _d, precision = _parse_fhir_calendar_date(raw_date)
             emit_rule: RuleId | None = None
             if temporal_policy == "redact":
                 emit_rule = RuleId.TEMP_REDACTED_001
-            elif temporal_policy == "truncate_year" and precision in ("month", "day"):
+            elif temporal_policy == "truncate_year" and _violates_year_truncation(raw_date):
                 emit_rule = RuleId.TEMP_PRECISION_001
             if emit_rule is not None:
                 if existing_findings_count + len(findings) >= limits.max_findings:
@@ -652,7 +717,6 @@ def check_temporal_standalone(
         if isinstance(meta, dict) and isinstance(meta.get("lastUpdated"), str):
             saw_meta_last_updated = True
         for _fk, path, raw_date in _extract_clinical_dates(res, root_path):
-            _d, precision = _parse_fhir_calendar_date(raw_date)
             if temporal_policy == "redact":
                 if len(findings) >= limits.max_findings:
                     return IntegrityResult(
@@ -671,7 +735,7 @@ def check_temporal_standalone(
                         line_number=line_no,
                     )
                 )
-            elif temporal_policy == "truncate_year" and precision in ("month", "day"):
+            elif temporal_policy == "truncate_year" and _violates_year_truncation(raw_date):
                 if len(findings) >= limits.max_findings:
                     return IntegrityResult(
                         tuple(findings),
@@ -722,7 +786,7 @@ def check_temporal_diff(
     ):
         raise AuditException(AuditError(ErrorCode.ERR_INVALID_CONFIG))
 
-    # Strict Record Correspondence Rule (Amendment G): never infer from file/line order.
+    # Strict record correspondence: never infer from file/line order.
     if correspondence_mode == "manifest":
         if manifest is None:
             return IntegrityResult(
@@ -737,25 +801,25 @@ def check_temporal_diff(
             (), (CoverageReason.UNTRUSTED_RECORD_CORRESPONDENCE,), (), ()
         )
 
-    # Index source & output resources strictly by explicit ResourceType/id key.
-    src_map: dict[str, tuple[dict[str, object], StructuralPath, str, int | None]] = {}
-    out_map: dict[str, tuple[dict[str, object], StructuralPath, str, int | None]] = {}
-    for res, path, alias, line_no, _furl in _iter_top_and_bundle_resources(source_items):
-        rk = _resource_key(res)
-        if rk is not None:
-            if rk in src_map:
+    # Index source & output resources strictly by explicit ResourceType/id key. Dated
+    # records that cannot be keyed or paired are reported below, never skipped silently.
+    reasons: list[CoverageReason] = []
+    src_map: dict[str, _KeyedRecord] = {}
+    out_map: dict[str, _KeyedRecord] = {}
+    for items, target in ((source_items, src_map), (output_items, out_map)):
+        for res, path, alias, line_no, _furl in _iter_top_and_bundle_resources(items):
+            if _has_nested_clinical_dates(res):
+                reasons.append(CoverageReason.TEMPORAL_PAIR_INCOMPLETE)
+            rk = _resource_key(res)
+            if rk is None:
+                if _clinical_date_values(res, path):
+                    reasons.append(CoverageReason.UNTRUSTED_RECORD_CORRESPONDENCE)
+                continue
+            if rk in target:
                 return IntegrityResult(
                     (), (CoverageReason.UNTRUSTED_RECORD_CORRESPONDENCE,), (), ()
                 )
-            src_map[rk] = (res, path, alias, line_no)
-    for res, path, alias, line_no, _furl in _iter_top_and_bundle_resources(output_items):
-        rk = _resource_key(res)
-        if rk is not None:
-            if rk in out_map:
-                return IntegrityResult(
-                    (), (CoverageReason.UNTRUSTED_RECORD_CORRESPONDENCE,), (), ()
-                )
-            out_map[rk] = (res, path, alias, line_no)
+            target[rk] = (res, path, alias, line_no)
 
     pairs: list[tuple[str, str, str]] = []
     if correspondence_mode == "manifest" and manifest is not None:
@@ -767,116 +831,128 @@ def check_temporal_diff(
             pairs.append((entry.source_key, entry.output_key, entry.patient_group_id))
     else:
         # identical-ids mode: only match resources carrying exact identical (resourceType, id).
-        for rk, (src_res, _sp, _sa, _sl) in src_map.items():
+        for rk, (src_res, src_path, _sa, _sl) in src_map.items():
             if rk not in out_map:
+                if _clinical_date_values(src_res, src_path):
+                    reasons.append(CoverageReason.TEMPORAL_PAIR_INCOMPLETE)
                 continue
             grp = _infer_patient_group_identical(src_res)
-            if grp is None:
-                continue
-            pairs.append((rk, rk, grp))
+            if grp is not None:
+                pairs.append((rk, rk, grp))
 
-    if not pairs:
-        return IntegrityResult(
-            (), (CoverageReason.UNTRUSTED_RECORD_CORRESPONDENCE,), (), ()
-        )
+    paired_src = {src_key for src_key, _out_key, _grp in pairs}
+    paired_out = {out_key for _src_key, out_key, _grp in pairs}
+    for records, paired in ((src_map, paired_src), (out_map, paired_out)):
+        if any(
+            rk not in paired and _clinical_date_values(record[0], record[1])
+            for rk, record in records.items()
+        ):
+            reasons.append(CoverageReason.UNTRUSTED_RECORD_CORRESPONDENCE)
 
     findings: list[Finding] = []
     exclusions: list[ExplicitExclusion] = []
     group_deltas: dict[str, int] = {}
-    saw_meta_last_updated = False
-    saw_age89_topcode = False
+    partial_pairs: list[_PartialDatePair] = []
     checked_any_date = False
 
-    for src_key, out_key, group_id in pairs:
-        src_res, _src_path, _src_alias, _src_line = src_map[src_key]
-        out_res, out_path, out_alias, out_line = out_map[out_key]
+    def _emit(rule_id: RuleId, path: StructuralPath, alias: str, line_no: int | None) -> None:
+        if len(findings) >= limits.max_findings:
+            raise AuditException(AuditError(ErrorCode.ERR_FINDING_LIMIT, file_alias=alias))
+        findings.append(
+            Finding(
+                rule_id=rule_id,
+                category=FindingCategory.TEMPORAL,
+                severity=Severity.HIGH,
+                file_alias=alias,
+                path=path,
+                line_number=line_no,
+            )
+        )
 
-        meta = out_res.get("meta")
-        if isinstance(meta, dict) and isinstance(meta.get("lastUpdated"), str):
-            saw_meta_last_updated = True
+    try:
+        for src_key, out_key, group_id in pairs:
+            src_res, _src_path, _src_alias, _src_line = src_map[src_key]
+            out_res, out_path, out_alias, out_line = out_map[out_key]
 
-        src_dates = {fk: raw for fk, _p, raw in _extract_clinical_dates(src_res, out_path)}
-        out_dates = {
-            fk: (path, raw) for fk, path, raw in _extract_clinical_dates(out_res, out_path)
-        }
+            meta = out_res.get("meta")
+            if isinstance(meta, dict) and isinstance(meta.get("lastUpdated"), str):
+                exclusions.append(ExplicitExclusion.META_LAST_UPDATED_EXCLUDED)
 
-        for fk, src_raw in src_dates.items():
-            src_d, src_prec = _parse_fhir_calendar_date(src_raw)
-            if src_prec != "day" or src_d is None:
+            src_dates = {k: (p, raw) for k, p, raw in _clinical_date_values(src_res, out_path)}
+            out_dates = {k: (p, raw) for k, p, raw in _clinical_date_values(out_res, out_path)}
+
+            for key in dict.fromkeys((*src_dates, *out_dates)):
+                field_path = (src_dates.get(key) or out_dates[key])[0]
+                src_raw = src_dates[key][1] if key in src_dates else None
+                out_raw = out_dates[key][1] if key in out_dates else None
+                src_d, src_prec = _parse_date_value(src_raw)
+                out_d, out_prec = _parse_date_value(out_raw)
+
+                # Exception: Patient.birthDate for age > 89, removed or aggregated to a year.
+                if (
+                    key == "birthDate"
+                    and src_d is not None
+                    and reference_year is not None
+                    and reference_year - src_d.year > 89
+                    and out_prec in ("missing", "year")
+                ):
+                    exclusions.append(ExplicitExclusion.AGE_OVER_89_TOP_CODED)
+                    continue
+
+                if "missing" in (src_prec, out_prec):
+                    reasons.append(CoverageReason.TEMPORAL_PAIR_INCOMPLETE)
+                    continue
+                if src_d is None or out_d is None:
+                    reasons.append(CoverageReason.TEMPORAL_VALUE_INVALID)
+                    continue
+                if src_prec != out_prec:
+                    reasons.append(CoverageReason.TEMPORAL_PAIR_INCOMPLETE)
+                    continue
+                if src_prec != "day":
+                    partial_pairs.append(
+                        _PartialDatePair(
+                            src_d, out_d, src_prec, group_id, field_path, out_alias, out_line
+                        )
+                    )
+                    continue
+
+                checked_any_date = True
+                delta_days = (out_d - src_d).days
+                if shift_bounds is not None and not (
+                    shift_bounds[0] <= delta_days <= shift_bounds[1]
+                ):
+                    _emit(RuleId.TEMP_BOUNDS_001, field_path, out_alias, out_line)
+                if group_deltas.setdefault(group_id, delta_days) != delta_days:
+                    _emit(RuleId.TEMP_DRIFT_001, field_path, out_alias, out_line)
+
+        # A partial date has no exact shift. Once full dates establish the group's shift,
+        # the shifted source period must overlap the output period.
+        for pair in partial_pairs:
+            delta = group_deltas.get(pair.group_id)
+            if delta is None:
+                reasons.append(CoverageReason.TEMPORAL_PAIR_INCOMPLETE)
                 continue
-
-            # Exception: Patient.birthDate for age > 89 top-coding/redaction.
             if (
-                fk == "birthDate"
-                and src_res.get("resourceType") == "Patient"
-                and reference_year is not None
-                and reference_year - src_d.year > 89
+                pair.source.toordinal() + delta > _last_day_ordinal(pair.output, pair.precision)
+                or _last_day_ordinal(pair.source, pair.precision) + delta
+                < pair.output.toordinal()
             ):
-                saw_age89_topcode = True
-                continue
+                _emit(RuleId.TEMP_DRIFT_001, pair.path, pair.file_alias, pair.line_number)
+    except AuditException as exc:
+        return IntegrityResult(
+            findings=tuple(findings),
+            coverage_reasons=tuple(
+                dict.fromkeys((*reasons, CoverageReason.RESOURCE_LIMIT_REACHED))
+            ),
+            explicit_exclusions=tuple(dict.fromkeys(exclusions)),
+            errors=(exc.error,),
+        )
 
-            if fk not in out_dates:
-                continue
-            out_field_path, out_raw = out_dates[fk]
-            out_d, out_prec = _parse_fhir_calendar_date(out_raw)
-            if out_prec != "day" or out_d is None:
-                continue
-
-            checked_any_date = True
-            delta_days = (out_d - src_d).days
-
-            if shift_bounds is not None and not (shift_bounds[0] <= delta_days <= shift_bounds[1]):
-                if len(findings) >= limits.max_findings:
-                    return IntegrityResult(
-                        tuple(findings),
-                        (CoverageReason.RESOURCE_LIMIT_REACHED,),
-                        tuple(dict.fromkeys(exclusions)),
-                        (AuditError(ErrorCode.ERR_FINDING_LIMIT, file_alias=out_alias),),
-                    )
-                findings.append(
-                    Finding(
-                        rule_id=RuleId.TEMP_BOUNDS_001,
-                        category=FindingCategory.TEMPORAL,
-                        severity=Severity.HIGH,
-                        file_alias=out_alias,
-                        path=out_field_path,
-                        line_number=out_line,
-                    )
-                )
-
-            expected = group_deltas.get(group_id)
-            if expected is None:
-                group_deltas[group_id] = delta_days
-            elif delta_days != expected:
-                if len(findings) >= limits.max_findings:
-                    return IntegrityResult(
-                        tuple(findings),
-                        (CoverageReason.RESOURCE_LIMIT_REACHED,),
-                        tuple(dict.fromkeys(exclusions)),
-                        (AuditError(ErrorCode.ERR_FINDING_LIMIT, file_alias=out_alias),),
-                    )
-                findings.append(
-                    Finding(
-                        rule_id=RuleId.TEMP_DRIFT_001,
-                        category=FindingCategory.TEMPORAL,
-                        severity=Severity.HIGH,
-                        file_alias=out_alias,
-                        path=out_field_path,
-                        line_number=out_line,
-                    )
-                )
-
-    if saw_meta_last_updated:
-        exclusions.append(ExplicitExclusion.META_LAST_UPDATED_EXCLUDED)
-    if saw_age89_topcode:
-        exclusions.append(ExplicitExclusion.AGE_OVER_89_TOP_CODED)
-
-    reasons: tuple[CoverageReason, ...] = (
-        () if checked_any_date else (CoverageReason.UNTRUSTED_RECORD_CORRESPONDENCE,)
-    )
+    if not checked_any_date:
+        reasons.append(CoverageReason.UNTRUSTED_RECORD_CORRESPONDENCE)
     return IntegrityResult(
         findings=tuple(findings),
-        coverage_reasons=reasons,
+        coverage_reasons=tuple(dict.fromkeys(reasons)),
         explicit_exclusions=tuple(dict.fromkeys(exclusions)),
         errors=(),
     )

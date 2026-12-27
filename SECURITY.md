@@ -7,10 +7,9 @@ reporting bypass, parser bound bypass, path traversal issue, or unexpected
 network or subprocess invocation), please report it **privately** rather than
 opening a public issue.
 
-Once the public GitHub repository is live, use **GitHub Private Vulnerability
-Reporting** (Security tab -> "Report a vulnerability"). Until the repository is
-published, record findings privately with the repository maintainer outside
-public channels.
+Use **GitHub Private Vulnerability Reporting** (Security tab -> "Report a
+vulnerability"). If that option is not available, contact the repository maintainer
+privately, outside public channels.
 
 Do not include sensitive data in public issue trackers, pull requests, or
 discussions. Initial triage acknowledgment is targeted within 7–14 days on a

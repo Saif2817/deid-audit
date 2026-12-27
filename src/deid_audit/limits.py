@@ -17,6 +17,7 @@ HARD_MAX_TOTAL_NODES = 10_000_000
 HARD_MAX_FINDINGS = 50_000
 HARD_MAX_REPORT_BYTES = 64 * 1024 * 1024
 HARD_MAX_CANARY_TOKENS = 250_000
+HARD_MAX_CANARY_MATCH_UNITS = 2_000_000_000
 HARD_MAX_REF_INDEX_ENTRIES = 1_000_000
 HARD_MAX_UNIQUE_RESOURCE_IDS = 500_000
 HARD_MAX_DUPLICATE_RESOURCE_IDS = 50_000
@@ -55,6 +56,7 @@ class ResourceLimits:
     max_unique_resource_ids: int = 100_000
     max_duplicate_resource_ids: int = 10_000
     max_correspondence_entries: int = 100_000
+    max_canary_match_units: int = 200_000_000
 
     def __post_init__(self) -> None:
         _validate_positive_int("max_json_bytes", self.max_json_bytes, HARD_MAX_JSON_BYTES)
@@ -99,4 +101,9 @@ class ResourceLimits:
             "max_correspondence_entries",
             self.max_correspondence_entries,
             HARD_MAX_CORRESPONDENCE_ENTRIES,
+        )
+        _validate_positive_int(
+            "max_canary_match_units",
+            self.max_canary_match_units,
+            HARD_MAX_CANARY_MATCH_UNITS,
         )

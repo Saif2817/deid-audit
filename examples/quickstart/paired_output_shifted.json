@@ -1,0 +1,50 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000701",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "qs-out-pat-005",
+        "birthDate": "1985-04-24"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000702",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "qs-out-enc-005",
+        "status": "finished",
+        "subject": {
+          "reference": "Patient/qs-out-pat-005"
+        },
+        "period": {
+          "start": "2024-03-15",
+          "end": "2024-03-16"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000703",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "qs-out-obs-005",
+        "status": "final",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/qs-out-pat-005"
+        },
+        "effectiveDateTime": "2024-03-15"
+      }
+    }
+  ]
+}

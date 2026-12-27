@@ -253,6 +253,37 @@ def _generate_ndjson_dir(
     return pat_file.stat().st_size + obs_file.stat().st_size
 
 
+def _generate_ndjson_pair(
+    base_dir: Path, *, num_patients: int, num_observations: int, note_text: str
+) -> int:
+    """Generate a source/output NDJSON pair; every source patient carries canaries."""
+    source_dir = base_dir / "source"
+    source_dir.mkdir(parents=True)
+    with (source_dir / "Patient.ndjson").open("w", encoding="utf-8", newline="\n") as pf:
+        for p in range(1, num_patients + 1):
+            patient = {
+                "resourceType": "Patient",
+                "id": f"src-pat-{p:06d}",
+                "name": [{"family": f"Synthfam{p}", "given": ["Zephaniah"]}],
+                "telecom": [{"system": "phone", "value": f"555{p:07d}"}],
+                "birthDate": "1985-05-01",
+                "address": [{"line": [f"{p} Example Street"], "postalCode": f"{10_000 + p}"}],
+            }
+            pf.write(json.dumps(patient, separators=(",", ":")) + "\n")
+    with (source_dir / "Observation.ndjson").open("w", encoding="utf-8", newline="\n") as of:
+        for i in range(1, num_observations + 1):
+            obs = _make_clean_observation(i, ((i - 1) % num_patients) + 1, note_text)
+            obs["id"] = f"src-obs-{i:06d}"
+            obs["effectiveDateTime"] = f"2024-03-{1 + i % 28:02d}"
+            of.write(json.dumps(obs, separators=(",", ":")) + "\n")
+    return _generate_ndjson_dir(
+        base_dir / "output",
+        num_patients=num_patients,
+        num_observations=num_observations,
+        note_text=note_text,
+    )
+
+
 def _worker_run(task: dict[str, Any], queue: Any) -> None:
     mode = task["mode"]
     ref_policy = task["ref_policy"]
@@ -361,8 +392,13 @@ def _run_isolated(label: str, task: dict[str, Any], repeats: int) -> dict[str, o
     }
 
 
-def run_all_benchmarks(*, large_repeats: int = 1) -> dict[str, object]:
-    """Generate dynamic temp datasets, run Small/Medium/Large tiers, and return summary."""
+ALL_TIERS = ("small", "medium", "diff", "large")
+
+
+def run_all_benchmarks(
+    *, large_repeats: int = 1, tiers: tuple[str, ...] = ALL_TIERS
+) -> dict[str, object]:
+    """Generate dynamic temp datasets, run the selected tiers, and return a summary."""
     hw = _get_hardware_metadata()
     results: list[dict[str, object]] = []
 
@@ -370,133 +406,171 @@ def run_all_benchmarks(*, large_repeats: int = 1) -> dict[str, object]:
         tmp = Path(td)
 
         # 1. Small (~500 KB Bundle)
-        small_src, small_out, small_bytes = _generate_small_bundle_pair(tmp)
-        for mode in ("check", "diff"):
-            tier_label = f"Small (~500 KB Bundle, {mode})"
-            metrics = _run_isolated(
-                tier_label,
-                {
-                    "mode": mode,
-                    "output_path": str(small_out),
-                    "ref_policy": "strict_internal",
-                    "source_path": str(small_src),
-                },
-                repeats=3,
-            )
-            results.append(
-                {
-                    "dataset_bytes": small_bytes,
-                    "dataset_mib": round(small_bytes / (1024**2), 3),
-                    "mode": mode,
-                    "ref_policy": "strict_internal",
-                    "tier": tier_label,
-                    **metrics,
-                }
-            )
+        if "small" in tiers:
+            small_src, small_out, small_bytes = _generate_small_bundle_pair(tmp)
+            for mode in ("check", "diff"):
+                tier_label = f"Small (~500 KB Bundle, {mode})"
+                metrics = _run_isolated(
+                    tier_label,
+                    {
+                        "mode": mode,
+                        "output_path": str(small_out),
+                        "ref_policy": "strict_internal",
+                        "source_path": str(small_src),
+                    },
+                    repeats=3,
+                )
+                results.append(
+                    {
+                        "dataset_bytes": small_bytes,
+                        "dataset_mib": round(small_bytes / (1024**2), 3),
+                        "mode": mode,
+                        "ref_policy": "strict_internal",
+                        "tier": tier_label,
+                        **metrics,
+                    }
+                )
 
         # 2. Medium (~10 MB NDJSON, 10,000 resources)
-        med_dir = tmp / "medium_ndjson"
-        med_note = "Synthetic clinical narrative filler for 1 KB NDJSON record size. " * 13
-        med_bytes = _generate_ndjson_dir(
-            med_dir,
-            num_patients=500,
-            num_observations=9_500,
-            note_text=med_note,
-        )
-        for ref_pol in ("strict_internal", "off"):
-            tier_label = f"Medium (~10 MB NDJSON, ref={ref_pol})"
-            metrics = _run_isolated(
-                tier_label,
+        if "medium" in tiers:
+            med_dir = tmp / "medium_ndjson"
+            med_note = "Synthetic clinical narrative filler for 1 KB NDJSON record size. " * 13
+            med_bytes = _generate_ndjson_dir(
+                med_dir,
+                num_patients=500,
+                num_observations=9_500,
+                note_text=med_note,
+            )
+            for ref_pol in ("strict_internal", "off"):
+                tier_label = f"Medium (~10 MB NDJSON, ref={ref_pol})"
+                metrics = _run_isolated(
+                    tier_label,
+                    {
+                        "mode": "check",
+                        "output_path": str(med_dir),
+                        "ref_policy": ref_pol,
+                    },
+                    repeats=3,
+                )
+                results.append(
+                    {
+                        "dataset_bytes": med_bytes,
+                        "dataset_mib": round(med_bytes / (1024**2), 2),
+                        "mode": "check",
+                        "ref_policy": ref_pol,
+                        "tier": tier_label,
+                        **metrics,
+                    }
+                )
+
+        # 3. Paired NDJSON diff at two sizes, because diff keeps both sides in memory
+        if "diff" in tiers:
+            diff_note = "Synthetic clinical narrative filler for 1 KB NDJSON record size. " * 13
+            for num_patients, num_observations in ((125, 2_375), (500, 9_500)):
+                pair_dir = tmp / f"diff_pair_{num_observations}"
+                pair_bytes = _generate_ndjson_pair(
+                    pair_dir,
+                    num_patients=num_patients,
+                    num_observations=num_observations,
+                    note_text=diff_note,
+                )
+                tier_label = f"Paired NDJSON ({num_patients + num_observations} per side, diff)"
+                metrics = _run_isolated(
+                    tier_label,
+                    {
+                        "mode": "diff",
+                        "output_path": str(pair_dir / "output"),
+                        "ref_policy": "strict_internal",
+                        "source_path": str(pair_dir / "source"),
+                    },
+                    repeats=3,
+                )
+                results.append(
+                    {
+                        "dataset_bytes": pair_bytes,
+                        "dataset_mib": round(pair_bytes / (1024**2), 2),
+                        "mode": "diff",
+                        "ref_policy": "strict_internal",
+                        "tier": tier_label,
+                        **metrics,
+                    }
+                )
+
+        # 4a. Large (~100 MB NDJSON, 100,000 resources, <= 2M total nodes -> within defaults)
+        if "large" in tiers:
+            large_dir = tmp / "large_ndjson"
+            large_note = (
+                "Synthetic clinical observation text padding for ~100 MB NDJSON benchmark. " * 12
+            )
+            large_bytes = _generate_ndjson_dir(
+                large_dir,
+                num_patients=1_000,
+                num_observations=99_000,
+                note_text=large_note,
+                extra_category=False,
+            )
+            for ref_pol in ("strict_internal", "off"):
+                tier_label = f"Large (~100 MB NDJSON 100k, ref={ref_pol})"
+                metrics = _run_isolated(
+                    tier_label,
+                    {
+                        "mode": "check",
+                        "output_path": str(large_dir),
+                        "ref_policy": ref_pol,
+                    },
+                    repeats=large_repeats,
+                )
+                results.append(
+                    {
+                        "dataset_bytes": large_bytes,
+                        "dataset_mib": round(large_bytes / (1024**2), 2),
+                        "mode": "check",
+                        "ref_policy": ref_pol,
+                        "tier": tier_label,
+                        **metrics,
+                    }
+                )
+
+            # 4b. Large Cap Probe (~100 MB NDJSON, 100,000 multi-category resources -> > 2M nodes)
+            cap_dir = tmp / "large_cap_probe"
+            cap_note = (
+                "Synthetic multi-category observation padding for default "
+                "ResourceLimits check. "
+            ) * 10
+            cap_bytes = _generate_ndjson_dir(
+                cap_dir,
+                num_patients=1_000,
+                num_observations=99_000,
+                note_text=cap_note,
+                extra_category=True,
+            )
+            cap_label = "Large Cap Probe (~100 MB NDJSON >2M nodes)"
+            cap_metrics = _run_isolated(
+                cap_label,
                 {
                     "mode": "check",
-                    "output_path": str(med_dir),
-                    "ref_policy": ref_pol,
+                    "output_path": str(cap_dir),
+                    "ref_policy": "strict_internal",
                 },
-                repeats=3,
+                repeats=1,
             )
             results.append(
                 {
-                    "dataset_bytes": med_bytes,
-                    "dataset_mib": round(med_bytes / (1024**2), 2),
+                    "dataset_bytes": cap_bytes,
+                    "dataset_mib": round(cap_bytes / (1024**2), 2),
                     "mode": "check",
-                    "ref_policy": ref_pol,
-                    "tier": tier_label,
-                    **metrics,
+                    "ref_policy": "strict_internal",
+                    "tier": cap_label,
+                    **cap_metrics,
                 }
             )
 
-        # 3a. Large (~100 MB NDJSON, 100,000 resources, <= 2M total nodes -> within defaults)
-        large_dir = tmp / "large_ndjson"
-        large_note = (
-            "Synthetic clinical observation text padding for ~100 MB NDJSON benchmark. " * 12
-        )
-        large_bytes = _generate_ndjson_dir(
-            large_dir,
-            num_patients=1_000,
-            num_observations=99_000,
-            note_text=large_note,
-            extra_category=False,
-        )
-        for ref_pol in ("strict_internal", "off"):
-            tier_label = f"Large (~100 MB NDJSON 100k, ref={ref_pol})"
-            metrics = _run_isolated(
-                tier_label,
-                {
-                    "mode": "check",
-                    "output_path": str(large_dir),
-                    "ref_policy": ref_pol,
-                },
-                repeats=large_repeats,
-            )
-            results.append(
-                {
-                    "dataset_bytes": large_bytes,
-                    "dataset_mib": round(large_bytes / (1024**2), 2),
-                    "mode": "check",
-                    "ref_policy": ref_pol,
-                    "tier": tier_label,
-                    **metrics,
-                }
-            )
-
-        # 3b. Large Cap Probe (~100 MB NDJSON, 100,000 multi-category resources -> > 2M nodes)
-        cap_dir = tmp / "large_cap_probe"
-        cap_note = (
-            "Synthetic multi-category observation padding for default ResourceLimits check. " * 10
-        )
-        cap_bytes = _generate_ndjson_dir(
-            cap_dir,
-            num_patients=1_000,
-            num_observations=99_000,
-            note_text=cap_note,
-            extra_category=True,
-        )
-        cap_label = "Large Cap Probe (~100 MB NDJSON >2M nodes)"
-        cap_metrics = _run_isolated(
-            cap_label,
-            {
-                "mode": "check",
-                "output_path": str(cap_dir),
-                "ref_policy": "strict_internal",
-            },
-            repeats=1,
-        )
-        results.append(
-            {
-                "dataset_bytes": cap_bytes,
-                "dataset_mib": round(cap_bytes / (1024**2), 2),
-                "mode": "check",
-                "ref_policy": "strict_internal",
-                "tier": cap_label,
-                **cap_metrics,
-            }
-        )
-
+    # The scaling column is relative to the first selected tier (Small check by default).
     baseline_s = float(results[0]["elapsed_s_median"])  # type: ignore[arg-type]
     for row in results:
         elapsed = float(row["elapsed_s_median"])  # type: ignore[arg-type]
         ds_mib = float(row["dataset_mib"])  # type: ignore[arg-type]
-        row["scaling_vs_small_check"] = round(elapsed / baseline_s, 2) if baseline_s > 0 else None
+        row["scaling_vs_first_tier"] = round(elapsed / baseline_s, 2) if baseline_s > 0 else None
         row["throughput_mib_per_s"] = round(ds_mib / elapsed, 2) if elapsed > 0 else None
 
     return {
@@ -509,9 +583,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run deid-audit local synthetic benchmarks.")
     parser.add_argument("--large-repeats", type=int, default=1)
     parser.add_argument("--json-out", default=None)
+    parser.add_argument("--tiers", nargs="+", choices=ALL_TIERS, default=list(ALL_TIERS))
     args = parser.parse_args()
 
-    summary = run_all_benchmarks(large_repeats=args.large_repeats)
+    summary = run_all_benchmarks(large_repeats=args.large_repeats, tiers=tuple(args.tiers))
     text = json.dumps(summary, indent=2, sort_keys=True)
     if args.json_out:
         Path(args.json_out).write_text(text + "\n", encoding="utf-8")

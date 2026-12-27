@@ -9,8 +9,8 @@ library only:
 
 | Module | Responsibility |
 | --- | --- |
-| `limits.py` | Frozen `ResourceLimits` with runtime validation and `HARD_MAX_*` ceilings (including canary, reference-index, resource-ID, duplicate-ID, and correspondence caps). |
-| `io_guard.py` | Lexical Windows path validation, filesystem-object verification, opaque `input_NNN` aliases, bounded JSON document reads, and line-by-line NDJSON reads. |
+| `limits.py` | Frozen `ResourceLimits` with runtime validation and `HARD_MAX_*` ceilings (including canary, canary matching work, reference-index, resource-ID, duplicate-ID, and correspondence caps). |
+| `io_guard.py` | Lexical Windows path validation, filesystem-object verification, opaque `input_NNN` / `source_NNN` / `manifest_NNN` aliases, bounded JSON document reads, and line-by-line NDJSON reads. |
 | `parser.py` | Strict UTF-8 decoding, pre-parse linear nesting depth guard, `json.loads()` hardened hooks, and sanitized error conversion. |
 | `walker.py` | Iterative FHIR R4 traversal, closed structural inventory (`StructuralPath`), safe `html.parser` XHTML stripping, and MIME-allowlisted Base64 decoding. |
 | `verdict.py` | Orthogonal `AuditSignals`, `CoverageLedger`, `Verdict`/`ExitCode`/`FindingClass`/`ConfidenceTier` enums, and 16-state precedence evaluation. |
@@ -30,6 +30,8 @@ library only:
    before `walker.py` ever receives parsed data.
 4. `walker.py` emits typed `StructuralPath` objects drawn strictly from a
    closed FHIR R4 inventory; every unrecognised key maps to `<custom_key>`.
+   All modules take the resource root from `walker.resource_root_path()`, so an
+   unrecognised resource type is always `<custom_resource>`.
 5. `sanitizer.py` validates every report object at construction (`__post_init__`)
    and again at canonical JSON serialization (`sort_keys=True`,
    `allow_nan=False`, bounded by `max_report_bytes`).
@@ -43,6 +45,24 @@ library only:
 - **`iter_bounded_ndjson_lines(...)`** performs true line-by-line streaming
   reads in bounded chunks, enforcing `max_ndjson_line_bytes` per line and
   cumulative `max_total_bytes` across the stream.
+
+- **`check` streams NDJSON; `diff` does not.** `diff` needs the source identifiers and
+  record pairs, so it keeps the parsed resources of both sides in memory within
+  `ResourceLimits`. Streaming `diff` is not implemented. See
+  [BENCHMARKS.md](BENCHMARKS.md) for measurements.
+
+## Rule Coverage Accounting
+
+`policy.py` records which rules apply to the resource types actually found.
+
+- `applicable_rules_evaluated` counts those rules, not all rules in the profile.
+- Recognized types without a type-specific rule are listed as
+  `OUT_OF_SCOPE_RESOURCE_TYPE`. Unrecognized types make the run `INCONCLUSIVE` unless
+  the caller explicitly allows them.
+- A run in which no rule applies is `INCONCLUSIVE`, never `PASS`.
+- `HIPAA-DATE-001` (date precision) and `uniform_shift` (shift consistency) are
+  independent checks over the same clinical date fields. If a profile leaves out or
+  narrows the date rule, a `uniform_shift` run reports `DATE_PRECISION_RULE_EXCLUDED`.
 
 ## Numeric Representation Policy
 
