@@ -29,7 +29,7 @@ check that can fail runs before the publishing job starts.
 | 1 | `build-and-verify` | `dist/` holds exactly one wheel and one sdist. Both have valid core metadata, the expected name and version, a Markdown description, and no runtime dependencies. |
 | 1 | `build-and-verify` | `SHA256SUMS.txt` is written to `checksums/`, never to `dist/`. |
 | 2 | `attest-and-publish` | Starts only if both jobs above succeed. It checks the downloaded files against the checksums, creates the build provenance attestation, and then uploads to PyPI. |
-| 3 | `create-github-release` | Starts only after `build-and-verify` and `attest-and-publish` succeed (`permissions: contents: write`). Re-verifies `.whl` and `.tar.gz` SHA-256 digests against `SHA256SUMS.txt`, extracts release notes from `CHANGELOG.md`, checks if release `vX.Y.Z` already exists, and creates the GitHub Release via `gh release create "$GITHUB_REF_NAME" --verify-tag`. |
+| 3 | `create-github-release` | Starts only after `build-and-verify` and `attest-and-publish` succeed (`permissions: contents: write`). Re-verifies `.whl` and `.tar.gz` SHA-256 digests against `SHA256SUMS.txt` and confirms both the checked-out commit and remote tag target match `$GITHUB_SHA`, extracts release notes from `CHANGELOG.md`, checks if release `vX.Y.Z` already exists with matching uploaded asset names, sizes, and SHA-256 digests, and creates the GitHub Release via `gh release create "$GITHUB_REF_NAME" --verify-tag`. |
 
 The `pypi` environment can also require a manual approval before step 2 starts.
 
@@ -52,4 +52,6 @@ The `pypi` environment can also require a manual approval before step 2 starts.
   files by digest. Re-running creates another one for the same digests, which is harmless.
 - **PyPI succeeded but GitHub Release creation failed.** Re-run failed jobs on the same
   workflow run. `create-github-release` checks whether the release already exists with all
-  expected assets and never overwrites an existing release or re-uploads to PyPI.
+  expected uploaded asset names, sizes, and SHA-256 digests — skipping cleanly if already
+  complete, failing safely without overwriting if a draft or asset discrepancy exists, and
+  never re-uploading to PyPI.
