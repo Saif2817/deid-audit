@@ -139,10 +139,13 @@ _COMMON_AMBIGUOUS_TOKENS: frozenset[str] = frozenset(
     }
 )
 
-_IDENTITY_RESOURCE_TYPES: frozenset[str] = frozenset({"Patient", "RelatedPerson", "Practitioner"})
-_DIRECT_ID_RESOURCE_TYPES: frozenset[str] = frozenset(
-    {"Patient", "RelatedPerson", "Practitioner", "Coverage", "Account"}
+_IDENTITY_RESOURCE_TYPES: frozenset[str] = frozenset(
+    {"Patient", "RelatedPerson", "Person", "Practitioner"}
 )
+_DIRECT_ID_RESOURCE_TYPES: frozenset[str] = frozenset(
+    {"Patient", "RelatedPerson", "Person", "Practitioner", "Coverage", "Account"}
+)
+_FACILITY_ADDRESS_RESOURCE_TYPES: frozenset[str] = frozenset({"Organization", "Location"})
 
 _TERMINOLOGY_ELEMENTS: frozenset[str] = frozenset({"coding", "code"})
 _FREE_TEXT_CONTEXT_ELEMENTS: frozenset[str] = frozenset(
@@ -795,17 +798,21 @@ def _match_node_variant(
                 _category_for_node(node),
             )
 
-    # 8. Isolated city names — never false-FAIL in clinical terminology or general notes.
+    # 8. Isolated city names — never false-FAIL in clinical terminology, general notes,
+    #    or facility/organization business addresses (Organization, Location).
     if not in_terminology and store.has_phrase(words, store._cities_by_len, file_alias):
         if last_elem == "city" and in_identity:
-            return (
-                RuleId.CANARY_PARTIAL_001,
-                FindingClass.CONTEXT_DEPENDENT_IDENTIFIER,
-                ConfidenceTier.MEDIUM,
-                Severity.MEDIUM,
-                False,
-                FindingCategory.GEOGRAPHIC,
-            )
+            if node.resource_type in _IDENTITY_RESOURCE_TYPES:
+                return (
+                    RuleId.CANARY_PARTIAL_001,
+                    FindingClass.CONTEXT_DEPENDENT_IDENTIFIER,
+                    ConfidenceTier.MEDIUM,
+                    Severity.MEDIUM,
+                    False,
+                    FindingCategory.GEOGRAPHIC,
+                )
+            if node.resource_type in _FACILITY_ADDRESS_RESOURCE_TYPES:
+                return None
         return (
             RuleId.CANARY_AMBIGUOUS_001,
             FindingClass.AMBIGUOUS_PATTERN,

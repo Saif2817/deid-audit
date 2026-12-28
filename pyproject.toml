@@ -4,7 +4,7 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "deid-audit"
-version = "0.1.1"
+version = "0.1.2"
 description = "An independent, offline-first FHIR privacy regression testing, policy verification, and residual-identifier detection tool."
 readme = "README.md"
 license = "Apache-2.0"

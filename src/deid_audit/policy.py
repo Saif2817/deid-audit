@@ -993,11 +993,11 @@ def evaluate_policy_resource(
 
         # Recursive structural scan for Reference.display, text.div, extensions, HIPAA-PAT-001
         # (does not descend into Bundle.entry[].resource or contained[] again).
-        stack: list[tuple[object, StructuralPath, str | None, str | None]] = [
-            (res, base_path, None, None)
+        stack: list[tuple[object, StructuralPath, str | None, str | None, bool]] = [
+            (res, base_path, None, None, False)
         ]
         while stack:
-            cur, cur_path, parent_k, grandparent_k = stack.pop()
+            cur, cur_path, parent_k, grandparent_k, in_bundle_entry = stack.pop()
             if isinstance(cur, dict):
                 # Reference.display (exclude Coding.display; also catch stripped References)
                 is_reference_obj = (
@@ -1017,7 +1017,9 @@ def evaluate_policy_resource(
                     _emit(rule_ref, cur_path.child_element("display"))
 
                 for k, v in cur.items():
-                    if k in ("contained",) or (rt == "Bundle" and k == "entry" and cur is res):
+                    if k in ("contained",) or (
+                        in_bundle_entry and k == "resource" and isinstance(v, dict)
+                    ):
                         continue
                     cp = _child_path(cur_path, k)
 
@@ -1048,7 +1050,13 @@ def evaluate_policy_resource(
                             _emit(rule_ext, cp.child_index(idx))
 
                     if isinstance(v, (dict, list)):
-                        stack.append((v, cp, k, parent_k))
+                        child_is_entry_list = (
+                            cur is res
+                            and rt == "Bundle"
+                            and k == "entry"
+                            and isinstance(v, list)
+                        )
+                        stack.append((v, cp, k, parent_k, child_is_entry_list))
                     elif isinstance(v, str) and rule_pat is not None:
                         _check_pat_string(
                             v,
@@ -1063,7 +1071,15 @@ def evaluate_policy_resource(
                 for idx, item in enumerate(cur):
                     cp = cur_path.child_index(idx)
                     if isinstance(item, (dict, list)):
-                        stack.append((item, cp, parent_k, grandparent_k))
+                        stack.append(
+                            (
+                                item,
+                                cp,
+                                parent_k,
+                                grandparent_k,
+                                in_bundle_entry and isinstance(item, dict),
+                            )
+                        )
                     elif isinstance(item, str) and rule_pat is not None:
                         _check_pat_string(
                             item,
