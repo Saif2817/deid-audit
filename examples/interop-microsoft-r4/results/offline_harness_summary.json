@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "v0_1_1": {
+    "deid_audit_version": "0.1.1",
+    "requires_dist": [],
+    "third_party_modules_loaded": [],
+    "negative_control": {
+      "socket_create_connection_blocked": true,
+      "urllib_urlopen_blocked": true,
+      "captured_events": [
+        {
+          "source": "socket.create_connection",
+          "detail": "blocked"
+        },
+        {
+          "source": "urllib.request.urlopen",
+          "detail": "blocked"
+        }
+      ]
+    },
+    "egress_attempts_during_deid_audit_runs": [],
+    "cases_executed": 28,
+    "all_byte_parity_ok": true
+  },
+  "v0_1_2": {
+    "deid_audit_version": "0.1.2",
+    "requires_dist": [],
+    "third_party_modules_loaded": [],
+    "negative_control": {
+      "socket_create_connection_blocked": true,
+      "urllib_urlopen_blocked": true,
+      "captured_events": [
+        {
+          "source": "socket.create_connection",
+          "detail": "blocked"
+        },
+        {
+          "source": "urllib.request.urlopen",
+          "detail": "blocked"
+        }
+      ]
+    },
+    "egress_attempts_during_deid_audit_runs": [],
+    "cases_executed": 28,
+    "all_byte_parity_ok": true
+  }
+}
