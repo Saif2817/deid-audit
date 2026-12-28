@@ -70,7 +70,7 @@ python -m pip install --no-deps deid-audit
 From a locally built wheel (100% offline):
 
 ```text
-python -m pip install --no-deps --no-index path/to/deid_audit-0.1.1-py3-none-any.whl
+python -m pip install --no-deps --no-index path/to/deid_audit-0.1.2-py3-none-any.whl
 ```
 
 From a local source checkout (install hash-pinned `flit-core` first, then
@@ -234,7 +234,7 @@ demo output reduces a birth date to a year, so that date cannot confirm the shif
 - **Profile:** `hipaa-safe-harbor-tech-subset-r4` v`0.1.0` (FHIR `4.0.1`)
 - **Resources Scanned:** 4
 - **Rules Evaluated:** 14
-- **Blocking Findings:** 9
+- **Blocking Findings:** 10
 - **Advisory Findings:** 0
 - **Execution Errors:** 0
 - **Incomplete Coverage:** True
@@ -253,6 +253,7 @@ demo output reduces a birth date to a year, so that date cannot confirm the shif
 | `HIPAA-DATE-001` | `POLICY_VIOLATION` | `HIGH` | no | `input_002` | `Bundle.entry[1].resource.period.end` | - |
 | `FHIR-REF-001` | `POLICY_VIOLATION` | `HIGH` | no | `input_002` | `Bundle.entry[1].resource.subject.display` | - |
 | `HIPAA-DATE-001` | `POLICY_VIOLATION` | `HIGH` | no | `input_002` | `Bundle.entry[2].resource.effectiveDateTime` | - |
+| `HIPAA-PAT-001` | `POLICY_VIOLATION` | `HIGH` | no | `input_002` | `Bundle.entry[0].fullUrl` | - |
 | `TEMP-DRIFT-001` | `POLICY_VIOLATION` | `HIGH` | no | `input_002` | `Bundle.entry[2].resource.effectiveDateTime` | - |
 
 ## Errors
@@ -353,7 +354,7 @@ Precedence is strictly `ERROR (3) > FAIL (1) > INCONCLUSIVE (2) > PASS (0)`.
 > hosted CI runners, workflow artifacts, or Code Scanning uploads.
 
 Inside a checkout of this repository, call the action with `uses: ./`. From another
-repository, reference a release tag such as `Saif2817/deid-audit@v0.1.1` or, for
+repository, reference a release tag such as `Saif2817/deid-audit@v0.1.2` or, for
 stronger supply-chain immutability, pin the action to the full 40-character
 commit SHA of the published release (verify upstream pins before adopting in
 external workflows):
@@ -369,7 +370,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run deid-audit
         id: deid-audit
-        uses: Saif2817/deid-audit@v0.1.1  # Or pin by 40-char commit SHA for immutability (within this repo: ./)
+        uses: Saif2817/deid-audit@v0.1.2  # Or pin by 40-char commit SHA for immutability (within this repo: ./)
         with:
           mode: check
           output-path: examples/quickstart/clean_bundle.json
@@ -396,7 +397,7 @@ matter. The condition above handles this:
   `continue-on-error` to the audit step; that would turn a failed audit green.
 
 **Choosing the installed version.** By default the action installs its own checkout.
-`package-spec` accepts only an exact version (`0.1.1`), resolved as a wheel from PyPI, or
+`package-spec` accepts only an exact version (`0.1.2`), resolved as a wheel from PyPI, or
 the path of an existing local `deid_audit-X.Y.Z-py3-none-any.whl`. pip options, URLs,
 directories, other packages, and version ranges are rejected before pip runs.
 

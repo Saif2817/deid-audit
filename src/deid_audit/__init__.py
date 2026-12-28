@@ -105,7 +105,7 @@ from deid_audit.walker import (
     walk_fhir_resource,
 )
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 __all__ = [
     "ALLOWED_ATTACHMENT_MIMES",

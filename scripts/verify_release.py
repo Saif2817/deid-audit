@@ -2,11 +2,11 @@
 
 Used by .github/workflows/release.yml and runnable offline from a checkout:
 
-    python scripts/verify_release.py tag v0.1.1
+    python scripts/verify_release.py tag v0.1.2
     python scripts/verify_release.py dist dist --checksums checksums/SHA256SUMS.txt
-    python scripts/verify_release.py tag-target v0.1.1 --repo owner/repo --sha <40-hex>
-    python scripts/verify_release.py notes v0.1.1 --changelog CHANGELOG.md --out notes.md
-    python scripts/verify_release.py github-release v0.1.1 --repo owner/repo --sha <40-hex> \
+    python scripts/verify_release.py tag-target v0.1.2 --repo owner/repo --sha <40-hex>
+    python scripts/verify_release.py notes v0.1.2 --changelog CHANGELOG.md --out notes.md
+    python scripts/verify_release.py github-release v0.1.2 --repo owner/repo --sha <40-hex> \
         --dist release-dist --checksums release-checksums/SHA256SUMS.txt --notes-file notes.md
 
 Metadata validation in `dist` uses `packaging`, the PyPA reference implementation
