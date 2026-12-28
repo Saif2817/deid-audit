@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import email.parser
+import hashlib
 import importlib.util
+import json
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -200,34 +203,783 @@ def test_release_workflow_github_release_job_contract() -> None:
 
     before_rel, gh_rel = rest.split("  create-github-release:", 1)
     assert "  attest-and-publish:" in before_rel
+    assert "needs: [ci, build-and-verify]" in before_rel
+    assert "name: pypi" in before_rel
+    assert "id-token: write" in before_rel
+    assert "attestations: write" in before_rel
+
+    # Criterion 5 & 12: strict dependency gate (no if:/always()/failure() bypass) and scoped perms.
     assert "needs: [build-and-verify, attest-and-publish]" in gh_rel
     assert "contents: write" in gh_rel
     assert "id-token: write" not in gh_rel
     assert "attestations: write" not in gh_rel
     assert "environment:" not in gh_rel
-    assert "sha256sum --check --strict" in gh_rel
-    assert "git/ref/tags/" in gh_rel
-    assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in gh_rel
-    assert 'gh release view "$GITHUB_REF_NAME"' in gh_rel
-    assert 'gh release create "$GITHUB_REF_NAME"' in gh_rel
-    assert "--verify-tag" in gh_rel
-    assert "CHANGELOG.md" in gh_rel
-    assert "SHA256SUMS.txt" in gh_rel
-    assert "release not found" in gh_rel
-    assert 'digest.lower() != f"sha256:{exp_sha}"' in gh_rel
+    assert "persist-credentials: false" in gh_rel
+    assert "requirements-release.lock" in gh_rel
+    assert not re.search(r"^\s+if:", gh_rel, flags=re.MULTILINE)
+    assert "always()" not in gh_rel
+    assert "failure()" not in gh_rel
+    assert "cancelled()" not in gh_rel
+    assert "python - " not in gh_rel
+    assert "python -c" not in gh_rel
+    assert "shell: python" not in gh_rel
+    assert "<<" not in gh_rel
+    assert "scripts/verify_release.py tag-target" in gh_rel
+    assert "scripts/verify_release.py notes" in gh_rel
+    assert "scripts/verify_release.py github-release" in gh_rel
 
     # Confirm CHANGELOG.md contains a non-empty section for the current source version.
     version = release.read_source_version(ROOT)
-    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    m = re.search(rf"^## \[{re.escape(version)}\](?:\s|$)", changelog, flags=re.MULTILINE)
-    assert m is not None
-    start = changelog.find("\n", m.end())
-    assert start != -1
-    nxt = re.search(r"^## \[", changelog[start + 1 :], flags=re.MULTILINE)
-    end = start + 1 + nxt.start() if nxt else len(changelog)
-    section = changelog[start + 1 : end].strip()
-    assert section
-    assert not re.search(r"(?:[A-Za-z]:\\|/Users/|/home/|file://)", section)
+    notes = release.extract_release_notes(ROOT / "CHANGELOG.md", f"v{version}")
+    assert notes.startswith(f"# deid-audit v{version}\n")
+
+
+def _prepare_github_release_inputs(dist: Path) -> tuple[str, str, Path, Path, Path]:
+    version = release.read_source_version(ROOT)
+    tag = f"v{version}"
+    sums = dist.parent / "checksums" / "SHA256SUMS.txt"
+    assert release.main(["dist", str(dist), "--checksums", str(sums)]) == 0
+    notes = dist.parent / "release-notes.md"
+    assert (
+        release.main(
+            [
+                "notes",
+                tag,
+                "--changelog",
+                str(ROOT / "CHANGELOG.md"),
+                "--out",
+                str(notes),
+            ]
+        )
+        == 0
+    )
+    return version, tag, dist / f"deid_audit-{version}-py3-none-any.whl", sums, notes
+
+
+def _expected_release_assets(dist: Path, sums: Path, version: str) -> list[dict[str, object]]:
+    wheel = dist / f"deid_audit-{version}-py3-none-any.whl"
+    sdist = dist / f"deid_audit-{version}.tar.gz"
+    return [
+        {
+            "name": path.name,
+            "size": path.stat().st_size,
+            "state": "uploaded",
+            "digest": f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}",
+        }
+        for path in (wheel, sdist, sums)
+    ]
+
+
+class _FakeGhRunner:
+    """In-memory command recorder simulating git + gh CLI responses with zero network."""
+
+    def __init__(
+        self,
+        *,
+        expected_sha: str,
+        checkout_sha: str | None = None,
+        tag_type: str = "tag",
+        tag_target_sha: str | None = None,
+        release_view_rc: int = 1,
+        release_view_stdout: str = "",
+        release_view_stderr: str = "release not found",
+        release_create_rc: int = 0,
+        release_create_stderr: str = "",
+        ref_api_rc: int = 0,
+        ref_api_stdout: str | None = None,
+    ) -> None:
+        self.expected_sha = expected_sha
+        self.checkout_sha = checkout_sha if checkout_sha is not None else expected_sha
+        self.tag_type = tag_type
+        self.tag_target_sha = tag_target_sha if tag_target_sha is not None else expected_sha
+        self.release_view_rc = release_view_rc
+        self.release_view_stdout = release_view_stdout
+        self.release_view_stderr = release_view_stderr
+        self.release_create_rc = release_create_rc
+        self.release_create_stderr = release_create_stderr
+        self.ref_api_rc = ref_api_rc
+        self.ref_api_stdout = ref_api_stdout
+        self.commands: list[list[str]] = []
+
+    def __call__(
+        self, args: Sequence[str], **_kwargs: Any
+    ) -> subprocess.CompletedProcess[str]:
+        cmd = [str(a) for a in args]
+        self.commands.append(cmd)
+        if cmd[:1] == ["git"] and "rev-parse" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout=f"{self.checkout_sha}\n", stderr="")
+        if cmd[:2] == ["gh", "api"] and "/git/ref/tags/" in cmd[2]:
+            if self.ref_api_rc != 0:
+                return subprocess.CompletedProcess(
+                    cmd, self.ref_api_rc, stdout="", stderr="Not Found"
+                )
+            if self.ref_api_stdout is not None:
+                return subprocess.CompletedProcess(cmd, 0, stdout=self.ref_api_stdout, stderr="")
+            obj_sha = "f" * 40 if self.tag_type == "tag" else self.tag_target_sha
+            payload = {"object": {"type": self.tag_type, "sha": obj_sha}}
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(payload), stderr="")
+        if cmd[:2] == ["gh", "api"] and "/git/tags/" in cmd[2]:
+            payload = {"object": {"type": "commit", "sha": self.tag_target_sha}}
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(payload), stderr="")
+        if cmd[:3] == ["gh", "release", "view"]:
+            return subprocess.CompletedProcess(
+                cmd,
+                self.release_view_rc,
+                stdout=self.release_view_stdout,
+                stderr=self.release_view_stderr,
+            )
+        if cmd[:3] == ["gh", "release", "create"]:
+            return subprocess.CompletedProcess(
+                cmd,
+                self.release_create_rc,
+                stdout="https://github.com/Saif2817/deid-audit/releases/tag/v0.1.1\n"
+                if self.release_create_rc == 0
+                else "",
+                stderr=self.release_create_stderr,
+            )
+        raise AssertionError(f"Unexpected command invoked: {cmd}")
+
+
+def _assert_no_destructive_or_retry_commands(
+    commands: list[list[str]], *, allow_create: int = 0
+) -> None:
+    create_count = 0
+    for cmd in commands:
+        joined = " ".join(cmd)
+        assert "delete" not in cmd, f"Unexpected delete command: {joined}"
+        assert "upload" not in cmd, f"Unexpected upload command: {joined}"
+        assert "--clobber" not in cmd, f"Unexpected --clobber flag: {joined}"
+        assert cmd[:2] != ["git", "tag"], f"Unexpected git tag command: {joined}"
+        assert "-f" not in cmd, f"Unexpected force flag: {joined}"
+        if cmd[:3] == ["gh", "release", "create"]:
+            create_count += 1
+    assert create_count <= allow_create, f"Expected <= {allow_create} creates, got {create_count}"
+
+
+def test_github_release_valid_bundle_creates_release_with_verify_tag(
+    dist: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Criterion 1: valid tag, 3 verified files, and checksums invoke gh release create."""
+    version, tag, wheel, sums, notes = _prepare_github_release_inputs(dist)
+    sdist = dist / f"deid_audit-{version}.tar.gz"
+    sha = "a" * 40
+    runner = _FakeGhRunner(expected_sha=sha, tag_type="tag")
+    monkeypatch.setattr(release.subprocess, "run", runner)
+
+    assert (
+        release.main(
+            [
+                "tag-target",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                sha,
+            ]
+        )
+        == 0
+    )
+    assert f"TAG_TARGET_OK={sha}" in capsys.readouterr().out
+
+    assert (
+        release.main(
+            [
+                "github-release",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                sha,
+                "--dist",
+                str(dist),
+                "--checksums",
+                str(sums),
+                "--notes-file",
+                str(notes),
+            ]
+        )
+        == 0
+    )
+    assert "GITHUB_RELEASE_STATUS=created" in capsys.readouterr().out
+    _assert_no_destructive_or_retry_commands(runner.commands, allow_create=1)
+
+    create_cmds = [c for c in runner.commands if c[:3] == ["gh", "release", "create"]]
+    assert len(create_cmds) == 1
+    assert create_cmds[0] == [
+        "gh",
+        "release",
+        "create",
+        tag,
+        str(wheel),
+        str(sdist),
+        str(sums),
+        "--repo",
+        "Saif2817/deid-audit",
+        "--verify-tag",
+        "--title",
+        f"deid-audit {tag}",
+        "--notes-file",
+        str(notes),
+    ]
+
+
+def test_github_release_rejects_bad_tag_or_tag_target_mismatch(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Criterion 2: bad tags and annotated/lightweight SHA mismatches abort before create."""
+    _, tag, _, sums, notes = _prepare_github_release_inputs(dist)
+    expected_sha = "b" * 40
+    wrong_sha = "c" * 40
+
+    # Annotated and lightweight tag SHA mismatches, plus checkout mismatch and bad inputs.
+    for kwargs in (
+        {"checkout_sha": wrong_sha, "tag_type": "tag", "tag_target_sha": expected_sha},
+        {"tag_type": "tag", "tag_target_sha": wrong_sha},
+        {"tag_type": "commit", "tag_target_sha": wrong_sha},
+    ):
+        runner = _FakeGhRunner(expected_sha=expected_sha, **kwargs)  # type: ignore[arg-type]
+        monkeypatch.setattr(release.subprocess, "run", runner)
+        rc = release.main(
+            [
+                "github-release",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                expected_sha,
+                "--dist",
+                str(dist),
+                "--checksums",
+                str(sums),
+                "--notes-file",
+                str(notes),
+            ]
+        )
+        assert rc == 1
+        _assert_no_destructive_or_retry_commands(runner.commands, allow_create=0)
+
+    for bad_tag, bad_sha in (
+        ("v0.1.1rc1", expected_sha),
+        ("v9.9.9", expected_sha),
+        (tag, "not-a-40-char-sha"),
+    ):
+        runner = _FakeGhRunner(expected_sha=expected_sha)
+        monkeypatch.setattr(release.subprocess, "run", runner)
+        assert (
+            release.main(
+                [
+                    "github-release",
+                    bad_tag,
+                    "--repo",
+                    "Saif2817/deid-audit",
+                    "--sha",
+                    bad_sha,
+                    "--dist",
+                    str(dist),
+                    "--checksums",
+                    str(sums),
+                    "--notes-file",
+                    str(notes),
+                ]
+            )
+            == 1
+        )
+        _assert_no_destructive_or_retry_commands(runner.commands, allow_create=0)
+
+    # Control: valid lightweight tag matching expected_sha succeeds.
+    ok_lightweight = _FakeGhRunner(expected_sha=expected_sha, tag_type="commit")
+    monkeypatch.setattr(release.subprocess, "run", ok_lightweight)
+    assert (
+        release.main(
+            [
+                "github-release",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                expected_sha,
+                "--dist",
+                str(dist),
+                "--checksums",
+                str(sums),
+                "--notes-file",
+                str(notes),
+            ]
+        )
+        == 0
+    )
+
+
+def test_github_release_rejects_missing_unexpected_or_duplicate_artifacts(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Criterion 3: missing, extra, or duplicate dist/checksum artifacts fail before create."""
+    version, tag, wheel, sums, notes = _prepare_github_release_inputs(dist)
+    sdist = dist / f"deid_audit-{version}.tar.gz"
+    sha = "d" * 40
+    runner = _FakeGhRunner(expected_sha=sha)
+    monkeypatch.setattr(release.subprocess, "run", runner)
+
+    def _run_release(checksums_arg: Path = sums) -> int:
+        return release.main(
+            [
+                "github-release",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                sha,
+                "--dist",
+                str(dist),
+                "--checksums",
+                str(checksums_arg),
+                "--notes-file",
+                str(notes),
+            ]
+        )
+
+    # Extra unexpected file in dist/
+    extra_dist = dist / "extra.txt"
+    extra_dist.write_text("x", encoding="utf-8")
+    assert _run_release() == 1
+    extra_dist.unlink()
+
+    # Checksums placed inside dist/
+    in_dist_sums = dist / "SHA256SUMS.txt"
+    shutil.copyfile(sums, in_dist_sums)
+    assert _run_release(in_dist_sums) == 1
+    in_dist_sums.unlink()
+
+    # Extra file in checksums/
+    extra_sums = sums.parent / "extra.txt"
+    extra_sums.write_text("x", encoding="utf-8")
+    assert _run_release() == 1
+    extra_sums.unlink()
+
+    # Duplicate entry in SHA256SUMS.txt
+    orig_lines = sums.read_text(encoding="utf-8").splitlines()
+    sums.write_text(f"{orig_lines[0]}\n{orig_lines[0]}\n", encoding="utf-8")
+    assert _run_release() == 1
+
+    # Single-line SHA256SUMS.txt (missing sdist entry)
+    sums.write_text(f"{orig_lines[0]}\n", encoding="utf-8")
+    assert _run_release() == 1
+    sums.write_text("\n".join(orig_lines) + "\n", encoding="utf-8")
+
+    # Missing wheel in dist/
+    saved_wheel = wheel.read_bytes()
+    wheel.unlink()
+    assert _run_release() == 1
+    wheel.write_bytes(saved_wheel)
+
+    # Duplicate wheel-like archive in dist/
+    dup_wheel = dist / f"deid_audit-{version}-dup.whl"
+    dup_wheel.write_bytes(saved_wheel)
+    assert _run_release() == 1
+    dup_wheel.unlink()
+
+    # Missing sdist in dist/
+    sdist.unlink()
+    assert _run_release() == 1
+
+    _assert_no_destructive_or_retry_commands(runner.commands, allow_create=0)
+
+
+def test_github_release_rejects_tampered_checksum_mismatch(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Criterion 4: 1-byte tampered .whl/.tar.gz or checksum aborts before gh release create."""
+    version, tag, wheel, sums, notes = _prepare_github_release_inputs(dist)
+    sdist = dist / f"deid_audit-{version}.tar.gz"
+    sha = "e" * 40
+    runner = _FakeGhRunner(expected_sha=sha)
+    monkeypatch.setattr(release.subprocess, "run", runner)
+
+    # Tamper 1 byte in wheel
+    orig_whl = wheel.read_bytes()
+    wheel.write_bytes(orig_whl[:-1] + bytes([orig_whl[-1] ^ 0xFF]))
+    assert (
+        release.main(
+            [
+                "github-release",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                sha,
+                "--dist",
+                str(dist),
+                "--checksums",
+                str(sums),
+                "--notes-file",
+                str(notes),
+            ]
+        )
+        == 1
+    )
+    wheel.write_bytes(orig_whl)
+
+    # Tamper 1 byte in sdist
+    orig_sdist = sdist.read_bytes()
+    sdist.write_bytes(orig_sdist[:-1] + bytes([orig_sdist[-1] ^ 0xFF]))
+    assert (
+        release.main(
+            [
+                "github-release",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                sha,
+                "--dist",
+                str(dist),
+                "--checksums",
+                str(sums),
+                "--notes-file",
+                str(notes),
+            ]
+        )
+        == 1
+    )
+    sdist.write_bytes(orig_sdist)
+
+    # Tamper 1 hex digit in SHA256SUMS.txt
+    orig_sums = sums.read_text(encoding="utf-8")
+    flipped = ("0" if orig_sums[0] != "0" else "1") + orig_sums[1:]
+    sums.write_text(flipped, encoding="utf-8")
+    assert (
+        release.main(
+            [
+                "github-release",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                sha,
+                "--dist",
+                str(dist),
+                "--checksums",
+                str(sums),
+                "--notes-file",
+                str(notes),
+            ]
+        )
+        == 1
+    )
+    _assert_no_destructive_or_retry_commands(runner.commands, allow_create=0)
+
+
+def test_github_release_idempotent_skip_when_verified_assets_exist(
+    dist: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Criterion 6: identical verified existing release skips creation idempotently (exit 0)."""
+    version, tag, _, sums, notes = _prepare_github_release_inputs(dist)
+    sha = "1" * 40
+    existing = {
+        "isDraft": False,
+        "tagName": tag,
+        "assets": _expected_release_assets(dist, sums, version),
+    }
+    runner = _FakeGhRunner(
+        expected_sha=sha,
+        release_view_rc=0,
+        release_view_stdout=json.dumps(existing),
+        release_view_stderr="",
+    )
+    monkeypatch.setattr(release.subprocess, "run", runner)
+
+    rc = release.main(
+        [
+            "github-release",
+            tag,
+            "--repo",
+            "Saif2817/deid-audit",
+            "--sha",
+            sha,
+            "--dist",
+            str(dist),
+            "--checksums",
+            str(sums),
+            "--notes-file",
+            str(notes),
+        ]
+    )
+    assert rc == 0
+    assert "GITHUB_RELEASE_STATUS=skipped_existing" in capsys.readouterr().out
+    _assert_no_destructive_or_retry_commands(runner.commands, allow_create=0)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "is_draft",
+        "wrong_tag_name",
+        "missing_asset",
+        "extra_asset",
+        "not_uploaded_state",
+        "size_mismatch",
+        "digest_mismatch",
+    ],
+)
+def test_github_release_fails_safely_on_existing_release_discrepancies(
+    dist: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Criterion 7: draft, tag mismatch, asset set/state/size/digest mismatches fail safely."""
+    version, tag, _, sums, notes = _prepare_github_release_inputs(dist)
+    sha = "2" * 40
+    assets = _expected_release_assets(dist, sums, version)
+    existing: dict[str, object] = {"isDraft": False, "tagName": tag, "assets": assets}
+
+    if case == "is_draft":
+        existing["isDraft"] = True
+    elif case == "wrong_tag_name":
+        existing["tagName"] = "v9.9.9"
+    elif case == "missing_asset":
+        existing["assets"] = assets[:2]
+    elif case == "extra_asset":
+        existing["assets"] = [
+            *assets,
+            {"name": "rogue.zip", "size": 1, "state": "uploaded", "digest": f"sha256:{'0' * 64}"},
+        ]
+    elif case == "not_uploaded_state":
+        assets[0]["state"] = "starter"
+    elif case == "size_mismatch":
+        assets[0]["size"] = int(assets[0]["size"]) + 1  # type: ignore[arg-type]
+    elif case == "digest_mismatch":
+        assets[1]["digest"] = f"sha256:{'0' * 64}"
+
+    runner = _FakeGhRunner(
+        expected_sha=sha,
+        release_view_rc=0,
+        release_view_stdout=json.dumps(existing),
+        release_view_stderr="",
+    )
+    monkeypatch.setattr(release.subprocess, "run", runner)
+    rc = release.main(
+        [
+            "github-release",
+            tag,
+            "--repo",
+            "Saif2817/deid-audit",
+            "--sha",
+            sha,
+            "--dist",
+            str(dist),
+            "--checksums",
+            str(sums),
+            "--notes-file",
+            str(notes),
+        ]
+    )
+    assert rc == 1
+    _assert_no_destructive_or_retry_commands(runner.commands, allow_create=0)
+
+
+@pytest.mark.parametrize(
+    "bad_digest",
+    [None, "", "   ", "md5:" + "0" * 32, "sha256:nothex", "MISSING"],
+)
+def test_github_release_fails_closed_on_missing_or_invalid_asset_digest(
+    dist: Path, monkeypatch: pytest.MonkeyPatch, bad_digest: str | None
+) -> None:
+    """Criterion 8: existing assets with missing, empty, or malformed digest fail closed."""
+    version, tag, _, sums, notes = _prepare_github_release_inputs(dist)
+    sha = "3" * 40
+    assets = _expected_release_assets(dist, sums, version)
+    if bad_digest == "MISSING":
+        assets[0].pop("digest")
+    else:
+        assets[0]["digest"] = bad_digest
+
+    existing = {"isDraft": False, "tagName": tag, "assets": assets}
+    runner = _FakeGhRunner(
+        expected_sha=sha,
+        release_view_rc=0,
+        release_view_stdout=json.dumps(existing),
+        release_view_stderr="",
+    )
+    monkeypatch.setattr(release.subprocess, "run", runner)
+    rc = release.main(
+        [
+            "github-release",
+            tag,
+            "--repo",
+            "Saif2817/deid-audit",
+            "--sha",
+            sha,
+            "--dist",
+            str(dist),
+            "--checksums",
+            str(sums),
+            "--notes-file",
+            str(notes),
+        ]
+    )
+    assert rc == 1
+    _assert_no_destructive_or_retry_commands(runner.commands, allow_create=0)
+
+
+def test_github_release_handles_api_errors_notes_leaks_and_interrupted_create(
+    dist: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Criteria 9 & 10: API failures, interrupted create, and unsafe notes fail cleanly."""
+    _, tag, _, sums, notes = _prepare_github_release_inputs(dist)
+    sha = "4" * 40
+
+    # Non-"release not found" view error must abort before create.
+    api_err = _FakeGhRunner(
+        expected_sha=sha,
+        release_view_rc=1,
+        release_view_stderr="HTTP 403: API rate limit exceeded",
+    )
+    monkeypatch.setattr(release.subprocess, "run", api_err)
+    assert (
+        release.main(
+            [
+                "github-release",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                sha,
+                "--dist",
+                str(dist),
+                "--checksums",
+                str(sums),
+                "--notes-file",
+                str(notes),
+            ]
+        )
+        == 1
+    )
+    assert "failed to query existing GitHub Release state" in capsys.readouterr().err
+    _assert_no_destructive_or_retry_commands(api_err.commands, allow_create=0)
+
+    # Tag ref API failure aborts cleanly.
+    ref_err = _FakeGhRunner(expected_sha=sha, ref_api_rc=1)
+    monkeypatch.setattr(release.subprocess, "run", ref_err)
+    assert (
+        release.main(
+            [
+                "github-release",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                sha,
+                "--dist",
+                str(dist),
+                "--checksums",
+                str(sums),
+                "--notes-file",
+                str(notes),
+            ]
+        )
+        == 1
+    )
+    _assert_no_destructive_or_retry_commands(ref_err.commands, allow_create=0)
+
+    # Interrupted gh release create (non-zero exit) fails with zero delete/retry calls.
+    create_err = _FakeGhRunner(
+        expected_sha=sha,
+        release_view_rc=1,
+        release_view_stderr="release not found",
+        release_create_rc=1,
+        release_create_stderr="HTTP 502 Bad Gateway during asset upload",
+    )
+    monkeypatch.setattr(release.subprocess, "run", create_err)
+    assert (
+        release.main(
+            [
+                "github-release",
+                tag,
+                "--repo",
+                "Saif2817/deid-audit",
+                "--sha",
+                sha,
+                "--dist",
+                str(dist),
+                "--checksums",
+                str(sums),
+                "--notes-file",
+                str(notes),
+            ]
+        )
+        == 1
+    )
+    assert "gh release create failed" in capsys.readouterr().err
+    _assert_no_destructive_or_retry_commands(create_err.commands, allow_create=1)
+
+    # Changelog extraction rejects missing section and disallowed local path strings.
+    bad_changelog = dist.parent / "BAD_CHANGELOG.md"
+    bad_changelog.write_text(f"## [{tag[1:]}]\nBuilt from C:\\Users\\dev\\repo\n", encoding="utf-8")
+    with pytest.raises(release.ReleaseError, match="local path"):
+        release.extract_release_notes(bad_changelog, tag)
+    bad_changelog.write_text("## [0.0.1]\n- Old release\n", encoding="utf-8")
+    with pytest.raises(release.ReleaseError, match="no section"):
+        release.extract_release_notes(bad_changelog, tag)
+
+
+def test_github_release_partial_failure_rerun_recovery_semantics(
+    dist: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Criterion 11: rerun creates missing release, skips complete one, and blocks partial one."""
+    version, tag, _, sums, notes = _prepare_github_release_inputs(dist)
+    sha = "5" * 40
+    args = [
+        "github-release",
+        tag,
+        "--repo",
+        "Saif2817/deid-audit",
+        "--sha",
+        sha,
+        "--dist",
+        str(dist),
+        "--checksums",
+        str(sums),
+        "--notes-file",
+        str(notes),
+    ]
+
+    # 1) Rerun when PyPI succeeded and GitHub Release was not yet created -> creates cleanly.
+    r1 = _FakeGhRunner(expected_sha=sha, release_view_rc=1, release_view_stderr="release not found")
+    monkeypatch.setattr(release.subprocess, "run", r1)
+    assert release.main(args) == 0
+    assert "GITHUB_RELEASE_STATUS=created" in capsys.readouterr().out
+    _assert_no_destructive_or_retry_commands(r1.commands, allow_create=1)
+
+    # 2) Subsequent rerun after release already exists with verified assets -> idempotent skip.
+    complete_release = {
+        "isDraft": False,
+        "tagName": tag,
+        "assets": _expected_release_assets(dist, sums, version),
+    }
+    r2 = _FakeGhRunner(
+        expected_sha=sha,
+        release_view_rc=0,
+        release_view_stdout=json.dumps(complete_release),
+        release_view_stderr="",
+    )
+    monkeypatch.setattr(release.subprocess, "run", r2)
+    assert release.main(args) == 0
+    assert "GITHUB_RELEASE_STATUS=skipped_existing" in capsys.readouterr().out
+    _assert_no_destructive_or_retry_commands(r2.commands, allow_create=0)
+
+    # 3) Rerun after partial upload left draft or partial assets -> fails safely without overwrite.
+    partial_release = {
+        "isDraft": True,
+        "tagName": tag,
+        "assets": _expected_release_assets(dist, sums, version)[:1],
+    }
+    r3 = _FakeGhRunner(
+        expected_sha=sha,
+        release_view_rc=0,
+        release_view_stdout=json.dumps(partial_release),
+        release_view_stderr="",
+    )
+    monkeypatch.setattr(release.subprocess, "run", r3)
+    assert release.main(args) == 1
+    _assert_no_destructive_or_retry_commands(r3.commands, allow_create=0)
 
 
 def test_pep639_wheel_and_sdist_metadata(dist: Path) -> None:
