@@ -1,0 +1,228 @@
+# Date-shift audit profile for interop evaluation Scenarios B2 and C2 (uniform_shift).
+# Matches examples/quickstart/date_shift_profile.toml: omits HIPAA-DATE-001
+# so shifted dates can be audited for per-patient shift consistency. Reports
+# record explicit exclusion DATE_PRECISION_RULE_EXCLUDED.
+schema_version = "1.0"
+profile_id = "interop-date-shift-subset-r4"
+profile_version = "0.1.0"
+fhir_version = "4.0.1"
+title = "Interop Date-Shift Audit Subset (FHIR R4)"
+assurance_notice = "Evaluation profile omitting HIPAA-DATE-001 so consistently date-shifted FHIR R4 output can be audited via uniform_shift. Not a compliance profile."
+
+[[rules]]
+rule_id = "HIPAA-NAME-001"
+source = "45 CFR 164.514(b)(2)(i)(A) [statutory]"
+source_version = "45 CFR 164.514(b)(2) (eCFR)"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient", "RelatedPerson"]
+scope_datatypes = ["HumanName"]
+scope_element_paths = ["Patient.name", "Patient.contact.name", "RelatedPerson.name"]
+rationale = "Names of individuals, relatives, employers, and household members are direct identifiers under Safe Harbor."
+expected_behavior = "Emit blocking POLICY_VIOLATION when a non-empty HumanName element appears on Patient, Patient.contact, or RelatedPerson."
+exceptions_and_limitations = "Does not evaluate free-text names embedded in clinical narratives unless matched by differential canary rules."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_name_rule"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_practitioner_name_not_blanket_banned"]
+verification_status = "verified"
+category = "NAME"
+severity = "HIGH"
+rule_kind = "statutory"
+
+[[rules]]
+rule_id = "HIPAA-GEO-001"
+source = "45 CFR 164.514(b)(2)(i)(B) [statutory]"
+source_version = "45 CFR 164.514(b)(2) (eCFR)"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient", "RelatedPerson"]
+scope_datatypes = ["Address"]
+scope_element_paths = ["Patient.address.line", "Patient.address.city", "Patient.address.district", "Patient.address.text", "Patient.contact.address.line", "Patient.contact.address.city", "Patient.contact.address.district", "Patient.contact.address.text", "RelatedPerson.address.line", "RelatedPerson.address.city", "RelatedPerson.address.district", "RelatedPerson.address.text"]
+rationale = "Geographic subdivisions smaller than a State must be removed under Safe Harbor, except qualifying 3-digit ZIP prefixes."
+expected_behavior = "Emit blocking POLICY_VIOLATION when non-empty line, city, district, or text address fields are present on Patient, Patient.contact, or RelatedPerson."
+exceptions_and_limitations = "State and country codes are permitted."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_geo_and_zip_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_geo_and_zip_rules"]
+verification_status = "verified"
+category = "GEOGRAPHIC"
+severity = "HIGH"
+rule_kind = "statutory"
+
+[[rules]]
+rule_id = "HIPAA-ZIP-001"
+source = "45 CFR 164.514(b)(2)(i)(B) [statutory; 2000 Census 17 restricted ZIP3 prefixes]"
+source_version = "45 CFR 164.514(b)(2) (2000 Census baseline)"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient", "RelatedPerson"]
+scope_datatypes = ["string"]
+scope_element_paths = ["Patient.address.postalCode", "Patient.contact.address.postalCode", "RelatedPerson.address.postalCode"]
+rationale = "Safe Harbor prohibits full 5/9-digit ZIP codes and restricts 17 low-population 3-digit ZIP prefixes."
+expected_behavior = "Reject non-3-digit postal codes and the 17 pinned restricted 3-digit prefixes."
+exceptions_and_limitations = "Pinned to HHS 45 CFR 164.514(b)(2) 2000 Census 17 prefixes."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_geo_and_zip_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_geo_and_zip_rules"]
+verification_status = "verified"
+category = "GEOGRAPHIC"
+severity = "HIGH"
+rule_kind = "statutory"
+restricted_zip3 = ["036", "059", "063", "102", "203", "556", "692", "790", "821", "823", "830", "831", "878", "879", "884", "890", "893"]
+
+[[rules]]
+rule_id = "HIPAA-AGE89-001"
+source = "45 CFR 164.514(b)(2)(i)(C) [statutory; explicit reference_year]"
+source_version = "45 CFR 164.514(b)(2) (eCFR)"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient"]
+scope_datatypes = ["date"]
+scope_element_paths = ["Patient.birthDate"]
+rationale = "Ages over 89 must be aggregated into a single 90+ category under Safe Harbor."
+expected_behavior = "When explicit reference_year is supplied, flag Patient.birthDate where reference_year - birth_year > 89."
+exceptions_and_limitations = "Year subtraction is conservative."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_date_and_age89_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_date_and_age89_rules"]
+verification_status = "verified"
+category = "TEMPORAL"
+severity = "HIGH"
+rule_kind = "statutory"
+
+[[rules]]
+rule_id = "HIPAA-CONTACT-001"
+source = "45 CFR 164.514(b)(2)(i)(D)-(F) [statutory]"
+source_version = "45 CFR 164.514(b)(2) (eCFR)"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient", "RelatedPerson"]
+scope_datatypes = ["ContactPoint"]
+scope_element_paths = ["Patient.telecom.value", "Patient.contact.telecom.value", "RelatedPerson.telecom.value"]
+rationale = "Telephone numbers, fax numbers, and email addresses are direct identifiers under Safe Harbor."
+expected_behavior = "Emit blocking POLICY_VIOLATION when ContactPoint.value is non-empty on covered person resources."
+exceptions_and_limitations = "Does not evaluate Organization or Practitioner business contact points."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_contact_id_media_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_contact_id_media_rules"]
+verification_status = "verified"
+category = "CONTACT"
+severity = "HIGH"
+rule_kind = "statutory"
+
+[[rules]]
+rule_id = "HIPAA-ID-001"
+source = "45 CFR 164.514(b)(2)(i)(G)-(J) [statutory]"
+source_version = "45 CFR 164.514(b)(2) (eCFR)"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient", "RelatedPerson", "Coverage", "Account"]
+scope_datatypes = ["Identifier", "string"]
+scope_element_paths = ["Patient.identifier.value", "Patient.contact.identifier.value", "RelatedPerson.identifier.value", "Coverage.identifier.value", "Coverage.subscriberId", "Account.identifier.value"]
+rationale = "SSNs, MRNs, health plan beneficiary numbers, and account numbers are direct identifiers under Safe Harbor."
+expected_behavior = "Emit blocking POLICY_VIOLATION on non-empty Identifier.value for covered person/account resources."
+exceptions_and_limitations = "Does NOT blanket-ban identifiers on Organization or Medication resources."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_contact_id_media_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_org_identifier_not_blanket_banned"]
+verification_status = "verified"
+category = "DIRECT_IDENTIFIER"
+severity = "HIGH"
+rule_kind = "statutory"
+
+[[rules]]
+rule_id = "HIPAA-MEDIA-001"
+source = "45 CFR 164.514(b)(2)(i)(Q) [statutory]"
+source_version = "45 CFR 164.514(b)(2) (eCFR)"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Patient"]
+scope_datatypes = ["Attachment"]
+scope_element_paths = ["Patient.photo", "Patient.photo.data"]
+rationale = "Full-face photographic images on Patient records are direct identifiers under Safe Harbor."
+expected_behavior = "Emit blocking POLICY_VIOLATION when Patient.photo contains entries or Attachment.data."
+exceptions_and_limitations = "Checks structural presence only."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_contact_id_media_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_hipaa_contact_id_media_rules"]
+verification_status = "verified"
+category = "MEDIA"
+severity = "HIGH"
+rule_kind = "statutory"
+
+[[rules]]
+rule_id = "HIPAA-PAT-001"
+source = "45 CFR 164.514(b)(2)(i)(F)/(G)/(N)/(O) [heuristic]"
+source_version = "deid-audit-0.1.0"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["*"]
+scope_datatypes = ["string", "markdown", "uri", "url"]
+scope_element_paths = ["*"]
+rationale = "High-precision regex checks catch SSN variants, email addresses, IPv4 addresses, and non-allowlisted HTTP/HTTPS URLs."
+expected_behavior = "Flag SSN patterns, email addresses, IPv4 addresses, and non-allowlisted HTTP/HTTPS URLs."
+exceptions_and_limitations = "Heuristic pattern matching cannot guarantee detection of novel formats."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_spaced_ssn_and_pattern_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_standard_coding_system_url_allowed"]
+verification_status = "verified"
+category = "DIRECT_IDENTIFIER"
+severity = "HIGH"
+rule_kind = "heuristic"
+
+[[rules]]
+rule_id = "FHIR-REF-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot [conservative heuristic]"
+source_version = "1.0.0-ballot (Trial-use, Maturity Level 2)"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["*"]
+scope_datatypes = ["Reference"]
+scope_element_paths = ["*.display"]
+rationale = "Reference.display frequently carries residual patient or practitioner names."
+expected_behavior = "Emit blocking POLICY_VIOLATION for any non-empty Reference.display string (excluding Coding.display)."
+exceptions_and_limitations = "Conservative project heuristic."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_conservative_fhir_surface_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_conservative_fhir_surface_rules"]
+verification_status = "verified"
+category = "REFERENCE"
+severity = "HIGH"
+rule_kind = "heuristic"
+
+[[rules]]
+rule_id = "FHIR-TEXT-001"
+source = "HL7 FHIR DAPL 1.0.0-ballot [conservative heuristic]"
+source_version = "1.0.0-ballot (Trial-use, Maturity Level 2)"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["*"]
+scope_datatypes = ["Narrative"]
+scope_element_paths = ["*.text.div"]
+rationale = "XHTML narrative text.div surfaces commonly retain unredacted identifiers."
+expected_behavior = "Emit blocking POLICY_VIOLATION for any non-empty text.div element."
+exceptions_and_limitations = "Conservative project heuristic."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_conservative_fhir_surface_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_conservative_fhir_surface_rules"]
+verification_status = "verified"
+category = "NARRATIVE"
+severity = "HIGH"
+rule_kind = "heuristic"
+
+[[rules]]
+rule_id = "FHIR-EXT-001"
+source = "deid-audit FHIR R4 hardening [conservative heuristic]"
+source_version = "deid-audit-0.1.0"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["*"]
+scope_datatypes = ["Extension"]
+scope_element_paths = ["*.extension", "*.modifierExtension"]
+rationale = "Non-allowlisted extensions frequently carry custom local identifiers."
+expected_behavior = "Flag extension entries whose url is not in the configured allowlist."
+exceptions_and_limitations = "Conservative heuristic."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_conservative_fhir_surface_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_data_absent_reason_extension_allowed"]
+verification_status = "verified"
+category = "EXTENSION"
+severity = "MEDIUM"
+rule_kind = "heuristic"
+allowlisted_extension_urls = ["http://hl7.org/fhir/StructureDefinition/data-absent-reason"]
+
+[[rules]]
+rule_id = "FHIR-FULLURL-001"
+source = "deid-audit FHIR R4 hardening [conservative heuristic]"
+source_version = "deid-audit-0.1.0"
+scope_fhir_versions = ["4.0.1"]
+scope_resource_types = ["Bundle"]
+scope_datatypes = ["uri"]
+scope_element_paths = ["Bundle.entry.fullUrl"]
+rationale = "HTTP/HTTPS Bundle.entry.fullUrl values can leak originating EHR server hostnames and IDs."
+expected_behavior = "Emit blocking POLICY_VIOLATION when Bundle.entry.fullUrl uses an http:// or https:// URL."
+exceptions_and_limitations = "Allows urn:uuid: and urn:oid: opaque references."
+positive_fixtures = ["tests/unit/test_canary_and_policy.py::test_conservative_fhir_surface_rules"]
+negative_fixtures = ["tests/unit/test_canary_and_policy.py::test_conservative_fhir_surface_rules"]
+verification_status = "verified"
+category = "REFERENCE"
+severity = "HIGH"
+rule_kind = "heuristic"

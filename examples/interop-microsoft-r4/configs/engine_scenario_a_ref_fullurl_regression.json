@@ -1,0 +1,41 @@
+{
+  "fhirVersion": "R4",
+  "processingErrors": "raise",
+  "fhirPathRules": [
+    {"path": "nodesByType('Extension')", "method": "redact"},
+    {"path": "Organization.identifier", "method": "keep"},
+    {"path": "Organization.telecom", "method": "keep"},
+    {"path": "Organization.address", "method": "keep"},
+    {"path": "nodesByType('HumanName').use", "method": "keep"},
+    {"path": "nodesByType('Address').country", "method": "keep"},
+    {"path": "nodesByType('Address').state", "method": "keep"},
+    {"path": "nodesByType('Coding').code", "method": "keep"},
+    {"path": "nodesByType('Coding').display", "method": "keep"},
+    {"path": "Resource.id", "method": "cryptoHash"},
+    {"path": "Bundle.entry.fullUrl", "method": "keep"},
+    {"path": "nodesByType('Identifier').value", "method": "redact"},
+    {"path": "nodesByType('Reference').display", "method": "keep"},
+    {"path": "nodesByType('Reference').reference", "method": "cryptoHash"},
+    {"path": "nodesByType('Narrative')", "method": "redact"},
+    {"path": "nodesByType('base64Binary')", "method": "redact"},
+    {"path": "nodesByType('date')", "method": "redact"},
+    {"path": "nodesByType('dateTime')", "method": "redact"},
+    {"path": "nodesByType('instant')", "method": "redact"},
+    {"path": "nodesByType('Address')", "method": "redact"},
+    {"path": "nodesByType('HumanName')", "method": "redact"},
+    {"path": "nodesByType('ContactPoint')", "method": "redact"}
+  ],
+  "parameters": {
+    "dateShiftKey": "interop-synthetic-shift-key-01",
+    "dateShiftScope": "resource",
+    "cryptoHashKey": "interop-synthetic-hmac-key-01",
+    "encryptKey": "",
+    "enablePartialAgesForRedact": true,
+    "enablePartialDatesForRedact": true,
+    "enablePartialZipCodesForRedact": true,
+    "restrictedZipCodeTabulationAreas": [
+      "036", "059", "063", "102", "203", "556", "692", "790",
+      "821", "823", "830", "831", "878", "879", "884", "890", "893"
+    ]
+  }
+}

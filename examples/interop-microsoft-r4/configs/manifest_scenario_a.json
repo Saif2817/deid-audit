@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "source_resource_key": "Patient/pat-syn-a-001",
+      "output_resource_key": "Patient/3bec71b74449ff6b010f881a09f66a89f818f836c880e64206b9b9c6acea2192",
+      "patient_group_id": "grp-syn-a-001"
+    },
+    {
+      "source_resource_key": "Encounter/enc-syn-a-001",
+      "output_resource_key": "Encounter/3b48795169d824cd252af956c9f0680a86b946989819fd750a62be76679c4389",
+      "patient_group_id": "grp-syn-a-001"
+    },
+    {
+      "source_resource_key": "Observation/obs-syn-a-001",
+      "output_resource_key": "Observation/d9ec196ef3730bacebd63423905ee16cb3e2fbc2b88d02207294cde92a52cd2e",
+      "patient_group_id": "grp-syn-a-001"
+    }
+  ]
+}

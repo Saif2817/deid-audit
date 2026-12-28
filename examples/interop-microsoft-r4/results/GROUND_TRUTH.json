@@ -1,0 +1,631 @@
+{
+  "schema_version": "1.0",
+  "methodological_note": "Generated strictly by inspecting raw source fixtures and external-engine-transformed outputs via Python stdlib BEFORE executing or reading deid-audit outputs.",
+  "cases": [
+    {
+      "case_id": "A_check",
+      "scenario": "Scenario A (Reference & FullUrl Regression)",
+      "mode": "check",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": 2025,
+      "is_boundary_case": false,
+      "boundary_notes": "",
+      "expected_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "expected_findings": [
+        {
+          "rule_id": "FHIR-FULLURL-001",
+          "path": "Bundle.entry[0].fullUrl",
+          "note": "HTTP/HTTPS fullUrl retained"
+        },
+        {
+          "rule_id": "FHIR-FULLURL-001",
+          "path": "Bundle.entry[2].fullUrl",
+          "note": "HTTP/HTTPS fullUrl retained"
+        },
+        {
+          "rule_id": "FHIR-REF-001",
+          "path": "Bundle.entry[1].resource.subject.display",
+          "note": "Reference.display present"
+        },
+        {
+          "rule_id": "FHIR-REF-001",
+          "path": "Bundle.entry[2].resource.subject.display",
+          "note": "Reference.display present"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[0].fullUrl",
+          "note": "Non-allowlisted URL in fullUrl"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[2].fullUrl",
+          "note": "Non-allowlisted URL in fullUrl"
+        }
+      ],
+      "shift_analysis": {}
+    },
+    {
+      "case_id": "A_diff",
+      "scenario": "Scenario A (Reference & FullUrl Regression)",
+      "mode": "diff",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": 2025,
+      "is_boundary_case": false,
+      "boundary_notes": "",
+      "expected_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "expected_findings": [
+        {
+          "rule_id": "CANARY-EXACT-001",
+          "path": "Bundle.entry[1].resource.subject.display",
+          "note": "Surviving full-name canary"
+        },
+        {
+          "rule_id": "CANARY-EXACT-001",
+          "path": "Bundle.entry[2].resource.subject.display",
+          "note": "Surviving full-name canary"
+        },
+        {
+          "rule_id": "CANARY-URN-001",
+          "path": "Bundle.entry[1].fullUrl",
+          "note": "Unremapped source URN fullUrl"
+        },
+        {
+          "rule_id": "FHIR-FULLURL-001",
+          "path": "Bundle.entry[0].fullUrl",
+          "note": "HTTP/HTTPS fullUrl retained"
+        },
+        {
+          "rule_id": "FHIR-FULLURL-001",
+          "path": "Bundle.entry[2].fullUrl",
+          "note": "HTTP/HTTPS fullUrl retained"
+        },
+        {
+          "rule_id": "FHIR-REF-001",
+          "path": "Bundle.entry[1].resource.subject.display",
+          "note": "Reference.display present"
+        },
+        {
+          "rule_id": "FHIR-REF-001",
+          "path": "Bundle.entry[2].resource.subject.display",
+          "note": "Reference.display present"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[0].fullUrl",
+          "note": "Non-allowlisted URL in fullUrl"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[2].fullUrl",
+          "note": "Non-allowlisted URL in fullUrl"
+        }
+      ],
+      "shift_analysis": {}
+    },
+    {
+      "case_id": "B1_check",
+      "scenario": "Scenario B1 (Temporal Granularity & Secondary Identifier Regression)",
+      "mode": "check",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": 2025,
+      "is_boundary_case": false,
+      "boundary_notes": "",
+      "expected_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "expected_findings": [
+        {
+          "rule_id": "FHIR-TEXT-001",
+          "path": "Bundle.entry[0].resource.text.div",
+          "note": "Narrative text.div present"
+        },
+        {
+          "rule_id": "HIPAA-CONTACT-001",
+          "path": "Bundle.entry[0].resource.telecom[0].value",
+          "note": "ContactPoint.value present"
+        },
+        {
+          "rule_id": "HIPAA-CONTACT-001",
+          "path": "Bundle.entry[0].resource.telecom[1].value",
+          "note": "ContactPoint.value present"
+        },
+        {
+          "rule_id": "HIPAA-DATE-001",
+          "path": "Bundle.entry[0].resource.birthDate",
+          "note": "Sub-year date 1981-08-11"
+        },
+        {
+          "rule_id": "HIPAA-DATE-001",
+          "path": "Bundle.entry[1].resource.effectiveDateTime",
+          "note": "Sub-year date 2024-03-05"
+        },
+        {
+          "rule_id": "HIPAA-GEO-001",
+          "path": "Bundle.entry[0].resource.address[0].city",
+          "note": "Sub-state address.city"
+        },
+        {
+          "rule_id": "HIPAA-GEO-001",
+          "path": "Bundle.entry[0].resource.address[0].line",
+          "note": "Sub-state address.line"
+        },
+        {
+          "rule_id": "HIPAA-ID-001",
+          "path": "Bundle.entry[0].resource.identifier[0].value",
+          "note": "Identifier.value present"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[0].resource.identifier[0].value",
+          "note": "High-precision identifier/URL pattern"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[0].resource.telecom[1].value",
+          "note": "High-precision identifier/URL pattern"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[0].resource.text.div",
+          "note": "High-precision identifier/URL pattern"
+        },
+        {
+          "rule_id": "HIPAA-ZIP-001",
+          "path": "Bundle.entry[0].resource.address[0].postalCode",
+          "note": "Disallowed postalCode 03601"
+        },
+        {
+          "rule_id": "TEMP-PRECISION-001",
+          "path": "Bundle.entry[0].resource.birthDate",
+          "note": "Violates truncate_year: 1981-08-11"
+        },
+        {
+          "rule_id": "TEMP-PRECISION-001",
+          "path": "Bundle.entry[1].resource.effectiveDateTime",
+          "note": "Violates truncate_year: 2024-03-05"
+        }
+      ],
+      "shift_analysis": {}
+    },
+    {
+      "case_id": "B1_diff",
+      "scenario": "Scenario B1 (Temporal Granularity & Secondary Identifier Regression)",
+      "mode": "diff",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": 2025,
+      "is_boundary_case": false,
+      "boundary_notes": "",
+      "expected_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "expected_findings": [
+        {
+          "rule_id": "CANARY-EXACT-001",
+          "path": "Bundle.entry[0].resource.address[0].line[0]",
+          "note": "Surviving source token in list"
+        },
+        {
+          "rule_id": "CANARY-EXACT-001",
+          "path": "Bundle.entry[0].resource.address[0].postalCode",
+          "note": "Surviving source token canary"
+        },
+        {
+          "rule_id": "CANARY-EXACT-001",
+          "path": "Bundle.entry[0].resource.identifier[0].value",
+          "note": "Surviving source token canary"
+        },
+        {
+          "rule_id": "CANARY-EXACT-001",
+          "path": "Bundle.entry[0].resource.telecom[0].value",
+          "note": "Surviving source token canary"
+        },
+        {
+          "rule_id": "CANARY-EXACT-001",
+          "path": "Bundle.entry[0].resource.telecom[1].value",
+          "note": "Surviving full-name canary"
+        },
+        {
+          "rule_id": "CANARY-EXACT-001",
+          "path": "Bundle.entry[0].resource.text.div",
+          "note": "Surviving full-name canary"
+        },
+        {
+          "rule_id": "CANARY-PARTIAL-001",
+          "path": "Bundle.entry[0].resource.address[0].city",
+          "note": "Surviving source city on person record"
+        },
+        {
+          "rule_id": "FHIR-TEXT-001",
+          "path": "Bundle.entry[0].resource.text.div",
+          "note": "Narrative text.div present"
+        },
+        {
+          "rule_id": "HIPAA-CONTACT-001",
+          "path": "Bundle.entry[0].resource.telecom[0].value",
+          "note": "ContactPoint.value present"
+        },
+        {
+          "rule_id": "HIPAA-CONTACT-001",
+          "path": "Bundle.entry[0].resource.telecom[1].value",
+          "note": "ContactPoint.value present"
+        },
+        {
+          "rule_id": "HIPAA-DATE-001",
+          "path": "Bundle.entry[0].resource.birthDate",
+          "note": "Sub-year date 1981-08-11"
+        },
+        {
+          "rule_id": "HIPAA-DATE-001",
+          "path": "Bundle.entry[1].resource.effectiveDateTime",
+          "note": "Sub-year date 2024-03-05"
+        },
+        {
+          "rule_id": "HIPAA-GEO-001",
+          "path": "Bundle.entry[0].resource.address[0].city",
+          "note": "Sub-state address.city"
+        },
+        {
+          "rule_id": "HIPAA-GEO-001",
+          "path": "Bundle.entry[0].resource.address[0].line",
+          "note": "Sub-state address.line"
+        },
+        {
+          "rule_id": "HIPAA-ID-001",
+          "path": "Bundle.entry[0].resource.identifier[0].value",
+          "note": "Identifier.value present"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[0].resource.identifier[0].value",
+          "note": "High-precision identifier/URL pattern"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[0].resource.telecom[1].value",
+          "note": "High-precision identifier/URL pattern"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[0].resource.text.div",
+          "note": "High-precision identifier/URL pattern"
+        },
+        {
+          "rule_id": "HIPAA-ZIP-001",
+          "path": "Bundle.entry[0].resource.address[0].postalCode",
+          "note": "Disallowed postalCode 03601"
+        },
+        {
+          "rule_id": "TEMP-PRECISION-001",
+          "path": "Bundle.entry[0].resource.birthDate",
+          "note": "Violates truncate_year: 1981-08-11"
+        },
+        {
+          "rule_id": "TEMP-PRECISION-001",
+          "path": "Bundle.entry[1].resource.effectiveDateTime",
+          "note": "Violates truncate_year: 2024-03-05"
+        }
+      ],
+      "shift_analysis": {}
+    },
+    {
+      "case_id": "B2_diff_drift",
+      "scenario": "Scenario B2 (NDJSON Per-Resource Date-Shift Drift Regression)",
+      "mode": "diff",
+      "profile": "deid_audit_date_shift_profile.toml",
+      "temporal_policy": "uniform_shift",
+      "reference_year": 2025,
+      "is_boundary_case": false,
+      "boundary_notes": "",
+      "expected_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [
+        "DATE_PRECISION_RULE_EXCLUDED"
+      ],
+      "expected_findings": [
+        {
+          "rule_id": "TEMP-DRIFT-001",
+          "path": "Encounter.period.end",
+          "note": "Shift drift -39 != -30"
+        },
+        {
+          "rule_id": "TEMP-DRIFT-001",
+          "path": "Encounter.period.start",
+          "note": "Shift drift -39 != -30"
+        },
+        {
+          "rule_id": "TEMP-DRIFT-001",
+          "path": "Observation.effectiveDateTime",
+          "note": "Shift drift -13 != -30"
+        }
+      ],
+      "shift_analysis": {
+        "grp-syn-shift-001": [
+          {
+            "resource": "Patient/e7b3520663a9127dd3526613dd586ad90bf1c25d4689447e83aadd3e19f1b782",
+            "field": "birthDate",
+            "delta_days": -30
+          },
+          {
+            "resource": "Encounter/1f702dbd3179bccd7c71e3f08d4a6b3d23ac41ba2b2f05e8934fcf3142b389ec",
+            "field": "period.start",
+            "delta_days": -39
+          },
+          {
+            "resource": "Encounter/1f702dbd3179bccd7c71e3f08d4a6b3d23ac41ba2b2f05e8934fcf3142b389ec",
+            "field": "period.end",
+            "delta_days": -39
+          },
+          {
+            "resource": "Observation/35b9a898fb2f90d8fe9d3b3a57f52d2af7177ea7e6783ffb803418968f976fb8",
+            "field": "effectiveDateTime",
+            "delta_days": -13
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "C1_check_clean",
+      "scenario": "Scenario C1 (Corrected Safe Harbor Config + Negative Controls)",
+      "mode": "check",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": 2025,
+      "is_boundary_case": false,
+      "boundary_notes": "",
+      "expected_verdict": "PASS",
+      "expected_exit_code": 0,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "expected_findings": [],
+      "shift_analysis": {}
+    },
+    {
+      "case_id": "C1_diff_clean",
+      "scenario": "Scenario C1 (Corrected Safe Harbor Config + Negative Controls)",
+      "mode": "diff",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": 2025,
+      "is_boundary_case": false,
+      "boundary_notes": "",
+      "expected_verdict": "PASS",
+      "expected_exit_code": 0,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "expected_findings": [],
+      "shift_analysis": {}
+    },
+    {
+      "case_id": "C2_diff_uniform_clean",
+      "scenario": "Scenario C2 (Corrected Uniform Folder-Scope Date Shift Clean Control)",
+      "mode": "diff",
+      "profile": "deid_audit_date_shift_profile.toml",
+      "temporal_policy": "uniform_shift",
+      "reference_year": 2025,
+      "is_boundary_case": false,
+      "boundary_notes": "",
+      "expected_verdict": "PASS",
+      "expected_exit_code": 0,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [
+        "DATE_PRECISION_RULE_EXCLUDED"
+      ],
+      "expected_findings": [],
+      "shift_analysis": {
+        "grp-syn-shift-001": [
+          {
+            "resource": "Patient/e7b3520663a9127dd3526613dd586ad90bf1c25d4689447e83aadd3e19f1b782",
+            "field": "birthDate",
+            "delta_days": 17
+          },
+          {
+            "resource": "Encounter/1f702dbd3179bccd7c71e3f08d4a6b3d23ac41ba2b2f05e8934fcf3142b389ec",
+            "field": "period.start",
+            "delta_days": 17
+          },
+          {
+            "resource": "Encounter/1f702dbd3179bccd7c71e3f08d4a6b3d23ac41ba2b2f05e8934fcf3142b389ec",
+            "field": "period.end",
+            "delta_days": 17
+          },
+          {
+            "resource": "Observation/35b9a898fb2f90d8fe9d3b3a57f52d2af7177ea7e6783ffb803418968f976fb8",
+            "field": "effectiveDateTime",
+            "delta_days": 17
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "D1_boundary_freetext",
+      "scenario": "Scenario D1 (Coverage Boundary: Unstructured Clinical Narrative PHI)",
+      "mode": "check",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": 2025,
+      "is_boundary_case": true,
+      "boundary_notes": "Documented out-of-scope boundary: deid-audit performs no general-purpose NLP/NER for unstructured Observation.note.text and no k-anonymity/statistical risk scoring. PASS within stated scope is expected and MUST NOT be counted as a False Negative.",
+      "expected_verdict": "PASS",
+      "expected_exit_code": 0,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "expected_findings": [],
+      "shift_analysis": {}
+    },
+    {
+      "case_id": "D2_boundary_out_of_scope_type",
+      "scenario": "Scenario D2 (Coverage Boundary: Recognized Out-of-Scope Type Appointment)",
+      "mode": "check",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": 2025,
+      "is_boundary_case": true,
+      "boundary_notes": "Appointment is a recognized R4 resource without type-specific privacy rules; explicit exclusion OUT_OF_SCOPE_RESOURCE_TYPE sets scope_intentionally_limited=true.",
+      "expected_verdict": "PASS",
+      "expected_exit_code": 0,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [
+        "OUT_OF_SCOPE_RESOURCE_TYPE"
+      ],
+      "expected_findings": [],
+      "shift_analysis": {}
+    },
+    {
+      "case_id": "D3_boundary_pdf_attachment",
+      "scenario": "Scenario D3 (Coverage Boundary: Unsupported Binary application/pdf Attachment)",
+      "mode": "check",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": 2025,
+      "is_boundary_case": true,
+      "boundary_notes": "Binary application/pdf payloads are never decoded; returns INCONCLUSIVE (exit 2) with UNSUPPORTED_ATTACHMENT_MIME plus OUT_OF_SCOPE_RESOURCE_TYPE for DocumentReference.",
+      "expected_verdict": "INCONCLUSIVE",
+      "expected_exit_code": 2,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": true,
+        "scope_intentionally_limited": true
+      },
+      "expected_unhandled_reasons": [
+        "UNSUPPORTED_ATTACHMENT_MIME"
+      ],
+      "expected_explicit_exclusions": [
+        "OUT_OF_SCOPE_RESOURCE_TYPE"
+      ],
+      "expected_findings": [],
+      "shift_analysis": {}
+    },
+    {
+      "case_id": "D4_boundary_missing_ref_year",
+      "scenario": "Scenario D4 (Coverage Boundary: Omitted --reference-year on Year-Only birthDate)",
+      "mode": "check",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": null,
+      "is_boundary_case": true,
+      "boundary_notes": "Without explicit --reference-year, deid-audit refuses wall-clock date.today() and returns INCONCLUSIVE (exit 2) with MISSING_REFERENCE_YEAR.",
+      "expected_verdict": "INCONCLUSIVE",
+      "expected_exit_code": 2,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": true,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [
+        "MISSING_REFERENCE_YEAR"
+      ],
+      "expected_explicit_exclusions": [],
+      "expected_findings": [],
+      "shift_analysis": {}
+    },
+    {
+      "case_id": "D5_boundary_custom_ext",
+      "scenario": "Scenario D5 (Coverage Boundary: Unallowlisted Custom Extension URL & Value)",
+      "mode": "check",
+      "profile": "hipaa-safe-harbor-tech-subset-r4",
+      "temporal_policy": "truncate_year",
+      "reference_year": 2025,
+      "is_boundary_case": true,
+      "boundary_notes": "Microsoft R4 engine documents that anonymization inside Extensions is unsupported; deid-audit flags FHIR-EXT-001 at extension[0] while never emitting raw extension URLs/values.",
+      "expected_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "expected_findings": [
+        {
+          "rule_id": "FHIR-EXT-001",
+          "path": "Bundle.entry[0].resource.extension[0]",
+          "note": "Unallowlisted extension"
+        },
+        {
+          "rule_id": "HIPAA-PAT-001",
+          "path": "Bundle.entry[0].resource.extension[0].url",
+          "note": "High-precision identifier/URL pattern"
+        }
+      ],
+      "shift_analysis": {}
+    }
+  ]
+}

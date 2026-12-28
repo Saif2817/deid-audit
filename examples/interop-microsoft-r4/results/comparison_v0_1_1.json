@@ -1,0 +1,716 @@
+{
+  "totals": {
+    "tp": 51,
+    "fp": 1,
+    "fn": 4,
+    "boundary_cases": 5,
+    "value_leaks": 0
+  },
+  "cases": [
+    {
+      "case_id": "A_check",
+      "verdict_and_signals_match": true,
+      "expected_verdict": "FAIL",
+      "observed_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "observed_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "observed_signals": {
+        "confirmed_violations": true,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "observed_explicit_exclusions": [],
+      "rule_level_tp": 4,
+      "rule_level_fp": 0,
+      "rule_level_fn": 2,
+      "tp_pairs": [
+        [
+          "FHIR-FULLURL-001",
+          "Bundle.entry[0].fullUrl"
+        ],
+        [
+          "FHIR-FULLURL-001",
+          "Bundle.entry[2].fullUrl"
+        ],
+        [
+          "FHIR-REF-001",
+          "Bundle.entry[1].resource.subject.display"
+        ],
+        [
+          "FHIR-REF-001",
+          "Bundle.entry[2].resource.subject.display"
+        ]
+      ],
+      "fp_pairs": [],
+      "fn_pairs": [
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[0].fullUrl"
+        ],
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[2].fullUrl"
+        ]
+      ],
+      "sarif_result_count": 4,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": false
+    },
+    {
+      "case_id": "A_diff",
+      "verdict_and_signals_match": true,
+      "expected_verdict": "FAIL",
+      "observed_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "observed_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "observed_signals": {
+        "confirmed_violations": true,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "observed_explicit_exclusions": [],
+      "rule_level_tp": 7,
+      "rule_level_fp": 0,
+      "rule_level_fn": 2,
+      "tp_pairs": [
+        [
+          "CANARY-EXACT-001",
+          "Bundle.entry[1].resource.subject.display"
+        ],
+        [
+          "CANARY-EXACT-001",
+          "Bundle.entry[2].resource.subject.display"
+        ],
+        [
+          "CANARY-URN-001",
+          "Bundle.entry[1].fullUrl"
+        ],
+        [
+          "FHIR-FULLURL-001",
+          "Bundle.entry[0].fullUrl"
+        ],
+        [
+          "FHIR-FULLURL-001",
+          "Bundle.entry[2].fullUrl"
+        ],
+        [
+          "FHIR-REF-001",
+          "Bundle.entry[1].resource.subject.display"
+        ],
+        [
+          "FHIR-REF-001",
+          "Bundle.entry[2].resource.subject.display"
+        ]
+      ],
+      "fp_pairs": [],
+      "fn_pairs": [
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[0].fullUrl"
+        ],
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[2].fullUrl"
+        ]
+      ],
+      "sarif_result_count": 7,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": false
+    },
+    {
+      "case_id": "B1_check",
+      "verdict_and_signals_match": true,
+      "expected_verdict": "FAIL",
+      "observed_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "observed_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "observed_signals": {
+        "confirmed_violations": true,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "observed_explicit_exclusions": [],
+      "rule_level_tp": 14,
+      "rule_level_fp": 0,
+      "rule_level_fn": 0,
+      "tp_pairs": [
+        [
+          "FHIR-TEXT-001",
+          "Bundle.entry[0].resource.text.div"
+        ],
+        [
+          "HIPAA-CONTACT-001",
+          "Bundle.entry[0].resource.telecom[0].value"
+        ],
+        [
+          "HIPAA-CONTACT-001",
+          "Bundle.entry[0].resource.telecom[1].value"
+        ],
+        [
+          "HIPAA-DATE-001",
+          "Bundle.entry[0].resource.birthDate"
+        ],
+        [
+          "HIPAA-DATE-001",
+          "Bundle.entry[1].resource.effectiveDateTime"
+        ],
+        [
+          "HIPAA-GEO-001",
+          "Bundle.entry[0].resource.address[0].city"
+        ],
+        [
+          "HIPAA-GEO-001",
+          "Bundle.entry[0].resource.address[0].line"
+        ],
+        [
+          "HIPAA-ID-001",
+          "Bundle.entry[0].resource.identifier[0].value"
+        ],
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[0].resource.identifier[0].value"
+        ],
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[0].resource.telecom[1].value"
+        ],
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[0].resource.text.div"
+        ],
+        [
+          "HIPAA-ZIP-001",
+          "Bundle.entry[0].resource.address[0].postalCode"
+        ],
+        [
+          "TEMP-PRECISION-001",
+          "Bundle.entry[0].resource.birthDate"
+        ],
+        [
+          "TEMP-PRECISION-001",
+          "Bundle.entry[1].resource.effectiveDateTime"
+        ]
+      ],
+      "fp_pairs": [],
+      "fn_pairs": [],
+      "sarif_result_count": 14,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": false
+    },
+    {
+      "case_id": "B1_diff",
+      "verdict_and_signals_match": true,
+      "expected_verdict": "FAIL",
+      "observed_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "observed_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "observed_signals": {
+        "confirmed_violations": true,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "observed_explicit_exclusions": [],
+      "rule_level_tp": 21,
+      "rule_level_fp": 0,
+      "rule_level_fn": 0,
+      "tp_pairs": [
+        [
+          "CANARY-EXACT-001",
+          "Bundle.entry[0].resource.address[0].line[0]"
+        ],
+        [
+          "CANARY-EXACT-001",
+          "Bundle.entry[0].resource.address[0].postalCode"
+        ],
+        [
+          "CANARY-EXACT-001",
+          "Bundle.entry[0].resource.identifier[0].value"
+        ],
+        [
+          "CANARY-EXACT-001",
+          "Bundle.entry[0].resource.telecom[0].value"
+        ],
+        [
+          "CANARY-EXACT-001",
+          "Bundle.entry[0].resource.telecom[1].value"
+        ],
+        [
+          "CANARY-EXACT-001",
+          "Bundle.entry[0].resource.text.div"
+        ],
+        [
+          "CANARY-PARTIAL-001",
+          "Bundle.entry[0].resource.address[0].city"
+        ],
+        [
+          "FHIR-TEXT-001",
+          "Bundle.entry[0].resource.text.div"
+        ],
+        [
+          "HIPAA-CONTACT-001",
+          "Bundle.entry[0].resource.telecom[0].value"
+        ],
+        [
+          "HIPAA-CONTACT-001",
+          "Bundle.entry[0].resource.telecom[1].value"
+        ],
+        [
+          "HIPAA-DATE-001",
+          "Bundle.entry[0].resource.birthDate"
+        ],
+        [
+          "HIPAA-DATE-001",
+          "Bundle.entry[1].resource.effectiveDateTime"
+        ],
+        [
+          "HIPAA-GEO-001",
+          "Bundle.entry[0].resource.address[0].city"
+        ],
+        [
+          "HIPAA-GEO-001",
+          "Bundle.entry[0].resource.address[0].line"
+        ],
+        [
+          "HIPAA-ID-001",
+          "Bundle.entry[0].resource.identifier[0].value"
+        ],
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[0].resource.identifier[0].value"
+        ],
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[0].resource.telecom[1].value"
+        ],
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[0].resource.text.div"
+        ],
+        [
+          "HIPAA-ZIP-001",
+          "Bundle.entry[0].resource.address[0].postalCode"
+        ],
+        [
+          "TEMP-PRECISION-001",
+          "Bundle.entry[0].resource.birthDate"
+        ],
+        [
+          "TEMP-PRECISION-001",
+          "Bundle.entry[1].resource.effectiveDateTime"
+        ]
+      ],
+      "fp_pairs": [],
+      "fn_pairs": [],
+      "sarif_result_count": 21,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": false
+    },
+    {
+      "case_id": "B2_diff_drift",
+      "verdict_and_signals_match": false,
+      "expected_verdict": "FAIL",
+      "observed_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "observed_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "observed_signals": {
+        "confirmed_violations": true,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [
+        "DATE_PRECISION_RULE_EXCLUDED"
+      ],
+      "observed_explicit_exclusions": [
+        "DATE_PRECISION_RULE_EXCLUDED",
+        "OUT_OF_SCOPE_RESOURCE_TYPE"
+      ],
+      "rule_level_tp": 3,
+      "rule_level_fp": 0,
+      "rule_level_fn": 0,
+      "tp_pairs": [
+        [
+          "TEMP-DRIFT-001",
+          "Encounter.period.end"
+        ],
+        [
+          "TEMP-DRIFT-001",
+          "Encounter.period.start"
+        ],
+        [
+          "TEMP-DRIFT-001",
+          "Observation.effectiveDateTime"
+        ]
+      ],
+      "fp_pairs": [],
+      "fn_pairs": [],
+      "sarif_result_count": 3,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": false
+    },
+    {
+      "case_id": "C1_check_clean",
+      "verdict_and_signals_match": false,
+      "expected_verdict": "PASS",
+      "observed_verdict": "PASS",
+      "expected_exit_code": 0,
+      "observed_exit_code": 0,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "observed_signals": {
+        "confirmed_violations": false,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "observed_explicit_exclusions": [
+        "OUT_OF_SCOPE_RESOURCE_TYPE"
+      ],
+      "rule_level_tp": 0,
+      "rule_level_fp": 0,
+      "rule_level_fn": 0,
+      "tp_pairs": [],
+      "fp_pairs": [],
+      "fn_pairs": [],
+      "sarif_result_count": 0,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": false
+    },
+    {
+      "case_id": "C1_diff_clean",
+      "verdict_and_signals_match": false,
+      "expected_verdict": "PASS",
+      "observed_verdict": "FAIL",
+      "expected_exit_code": 0,
+      "observed_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "observed_signals": {
+        "confirmed_violations": true,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "observed_explicit_exclusions": [
+        "OUT_OF_SCOPE_RESOURCE_TYPE"
+      ],
+      "rule_level_tp": 0,
+      "rule_level_fp": 1,
+      "rule_level_fn": 0,
+      "tp_pairs": [],
+      "fp_pairs": [
+        [
+          "CANARY-PARTIAL-001",
+          "Bundle.entry[2].resource.address[0].city"
+        ]
+      ],
+      "fn_pairs": [],
+      "sarif_result_count": 1,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": false
+    },
+    {
+      "case_id": "C2_diff_uniform_clean",
+      "verdict_and_signals_match": false,
+      "expected_verdict": "PASS",
+      "observed_verdict": "PASS",
+      "expected_exit_code": 0,
+      "observed_exit_code": 0,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "observed_signals": {
+        "confirmed_violations": false,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [
+        "DATE_PRECISION_RULE_EXCLUDED"
+      ],
+      "observed_explicit_exclusions": [
+        "DATE_PRECISION_RULE_EXCLUDED",
+        "OUT_OF_SCOPE_RESOURCE_TYPE"
+      ],
+      "rule_level_tp": 0,
+      "rule_level_fp": 0,
+      "rule_level_fn": 0,
+      "tp_pairs": [],
+      "fp_pairs": [],
+      "fn_pairs": [],
+      "sarif_result_count": 0,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": false
+    },
+    {
+      "case_id": "D1_boundary_freetext",
+      "verdict_and_signals_match": true,
+      "expected_verdict": "PASS",
+      "observed_verdict": "PASS",
+      "expected_exit_code": 0,
+      "observed_exit_code": 0,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "observed_signals": {
+        "confirmed_violations": false,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "observed_explicit_exclusions": [],
+      "rule_level_tp": 0,
+      "rule_level_fp": 0,
+      "rule_level_fn": 0,
+      "tp_pairs": [],
+      "fp_pairs": [],
+      "fn_pairs": [],
+      "sarif_result_count": 0,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": true
+    },
+    {
+      "case_id": "D2_boundary_out_of_scope_type",
+      "verdict_and_signals_match": true,
+      "expected_verdict": "PASS",
+      "observed_verdict": "PASS",
+      "expected_exit_code": 0,
+      "observed_exit_code": 0,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "observed_signals": {
+        "confirmed_violations": false,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": true
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [
+        "OUT_OF_SCOPE_RESOURCE_TYPE"
+      ],
+      "observed_explicit_exclusions": [
+        "OUT_OF_SCOPE_RESOURCE_TYPE"
+      ],
+      "rule_level_tp": 0,
+      "rule_level_fp": 0,
+      "rule_level_fn": 0,
+      "tp_pairs": [],
+      "fp_pairs": [],
+      "fn_pairs": [],
+      "sarif_result_count": 0,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": true
+    },
+    {
+      "case_id": "D3_boundary_pdf_attachment",
+      "verdict_and_signals_match": true,
+      "expected_verdict": "INCONCLUSIVE",
+      "observed_verdict": "INCONCLUSIVE",
+      "expected_exit_code": 2,
+      "observed_exit_code": 2,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": true,
+        "scope_intentionally_limited": true
+      },
+      "observed_signals": {
+        "confirmed_violations": false,
+        "execution_errors": false,
+        "incomplete_coverage": true,
+        "scope_intentionally_limited": true
+      },
+      "expected_unhandled_reasons": [
+        "UNSUPPORTED_ATTACHMENT_MIME"
+      ],
+      "observed_unhandled_reasons": [
+        "UNSUPPORTED_ATTACHMENT_MIME"
+      ],
+      "expected_explicit_exclusions": [
+        "OUT_OF_SCOPE_RESOURCE_TYPE"
+      ],
+      "observed_explicit_exclusions": [
+        "OUT_OF_SCOPE_RESOURCE_TYPE"
+      ],
+      "rule_level_tp": 0,
+      "rule_level_fp": 0,
+      "rule_level_fn": 0,
+      "tp_pairs": [],
+      "fp_pairs": [],
+      "fn_pairs": [],
+      "sarif_result_count": 0,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": true
+    },
+    {
+      "case_id": "D4_boundary_missing_ref_year",
+      "verdict_and_signals_match": true,
+      "expected_verdict": "INCONCLUSIVE",
+      "observed_verdict": "INCONCLUSIVE",
+      "expected_exit_code": 2,
+      "observed_exit_code": 2,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": false,
+        "incomplete_coverage": true,
+        "scope_intentionally_limited": false
+      },
+      "observed_signals": {
+        "confirmed_violations": false,
+        "execution_errors": false,
+        "incomplete_coverage": true,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [
+        "MISSING_REFERENCE_YEAR"
+      ],
+      "observed_unhandled_reasons": [
+        "MISSING_REFERENCE_YEAR"
+      ],
+      "expected_explicit_exclusions": [],
+      "observed_explicit_exclusions": [],
+      "rule_level_tp": 0,
+      "rule_level_fp": 0,
+      "rule_level_fn": 0,
+      "tp_pairs": [],
+      "fp_pairs": [],
+      "fn_pairs": [],
+      "sarif_result_count": 0,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": true
+    },
+    {
+      "case_id": "D5_boundary_custom_ext",
+      "verdict_and_signals_match": true,
+      "expected_verdict": "FAIL",
+      "observed_verdict": "FAIL",
+      "expected_exit_code": 1,
+      "observed_exit_code": 1,
+      "expected_signals": {
+        "execution_errors": false,
+        "confirmed_violations": true,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "observed_signals": {
+        "confirmed_violations": true,
+        "execution_errors": false,
+        "incomplete_coverage": false,
+        "scope_intentionally_limited": false
+      },
+      "expected_unhandled_reasons": [],
+      "observed_unhandled_reasons": [],
+      "expected_explicit_exclusions": [],
+      "observed_explicit_exclusions": [],
+      "rule_level_tp": 2,
+      "rule_level_fp": 0,
+      "rule_level_fn": 0,
+      "tp_pairs": [
+        [
+          "FHIR-EXT-001",
+          "Bundle.entry[0].resource.extension[0]"
+        ],
+        [
+          "HIPAA-PAT-001",
+          "Bundle.entry[0].resource.extension[0].url"
+        ]
+      ],
+      "fp_pairs": [],
+      "fn_pairs": [],
+      "sarif_result_count": 2,
+      "sarif_has_snippet": false,
+      "value_leaks": [],
+      "is_boundary_case": true
+    }
+  ]
+}

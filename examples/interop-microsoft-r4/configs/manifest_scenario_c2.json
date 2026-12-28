@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "source_resource_key": "Patient/pat-syn-shift-001",
+      "output_resource_key": "Patient/e7b3520663a9127dd3526613dd586ad90bf1c25d4689447e83aadd3e19f1b782",
+      "patient_group_id": "grp-syn-shift-001"
+    },
+    {
+      "source_resource_key": "Encounter/enc-syn-shift-001",
+      "output_resource_key": "Encounter/1f702dbd3179bccd7c71e3f08d4a6b3d23ac41ba2b2f05e8934fcf3142b389ec",
+      "patient_group_id": "grp-syn-shift-001"
+    },
+    {
+      "source_resource_key": "Observation/obs-syn-shift-001",
+      "output_resource_key": "Observation/35b9a898fb2f90d8fe9d3b3a57f52d2af7177ea7e6783ffb803418968f976fb8",
+      "patient_group_id": "grp-syn-shift-001"
+    }
+  ]
+}
